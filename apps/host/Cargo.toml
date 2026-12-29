@@ -1,0 +1,86 @@
+[package]
+name = "leafy-droid"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LeafyUI's own apps as Android apps: the same code, another window"
+
+[lib]
+name = "leafy"
+crate-type = ["cdylib"]
+
+[dependencies]
+leafy-core = { path = "../../vendor/leafy-ui/crates/leafy-core" }
+leafy-render = { path = "../../vendor/leafy-ui/crates/leafy-render" }
+leafy-shell = { path = "../../vendor/leafy-ui/crates/leafy-shell" }
+leafy-browser = { path = "../../vendor/leafy-ui/crates/leafy-browser" }
+leafy-apps = { path = "../../vendor/leafy-ui/crates/leafy-apps" }
+leafy-schema = { path = "../../core/schema", optional = true }
+jni = { version = "0.21", default-features = false }
+libc = "0.2"
+
+# One library for each APK: only the app that is in it.
+[features]
+settings = ["dep:leafy-schema"]
+calc = []
+notes = []
+files = []
+clock = []
+gallery = []
+monitor = []
+draw = []
+animate = []
+edit = []
+write = []
+sheet = []
+show = []
+vector = []
+pdf = []
+chess = []
+dino = []
+cookie = []
+studio = []
+cut = []
+ai = []
+phone = []
+messages = []
+calendar = []
+weather = []
+recorder = []
+music = []
+camera = []
+browser = []
+store = []
+auth = []
+mail = []
+maps = []
+streams = []
+shrink = []
+root = []
+translate = []
+keyboard = []
+home = []
+panel = []
+all = ["settings", "calc", "notes", "files", "clock", "gallery", "monitor", "draw", "animate", "edit", "write", "sheet", "show", "vector", "pdf", "chess", "dino", "cookie", "studio", "cut", "ai", "phone", "messages", "calendar", "weather", "recorder", "music", "camera", "browser", "store", "auth", "mail", "maps", "streams", "shrink", "root", "translate", "keyboard", "home", "panel"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Inside Android's interface: a fault ends our thread, not the interface.
+[profile.panel]
+inherits = "release"
+panic = "unwind"
+
+[workspace]
+
+# For trying things: every app in one library, built in seconds.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 2
+incremental = true

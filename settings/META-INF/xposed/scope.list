@@ -1,0 +1,10 @@
+system
+com.android.systemui
+com.android.launcher3
+com.android.settings
+com.android.permissioncontroller
+com.android.packageinstaller
+com.android.intentresolver
+com.android.providers.contacts
+com.android.providers.media.module
+com.google.android.providers.media.module

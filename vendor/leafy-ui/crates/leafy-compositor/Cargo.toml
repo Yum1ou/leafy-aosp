@@ -1,0 +1,46 @@
+[package]
+name = "leafy-compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "LeafyUI Wayland compositor (DRM/KMS and nested backends)"
+
+[[bin]]
+name = "leafyui"
+path = "src/main.rs"
+
+[dependencies]
+xcursor = "0.3"
+# (A part of smithay already: the raw form of a display mode.)
+drm-ffi = "0.9"
+leafy-core = { workspace = true }
+leafy-render = { workspace = true }
+leafy-shell = { workspace = true }
+leafy-apps = { workspace = true }
+leafy-browser = { workspace = true }
+# The single heavy dependency. Only the features this backend needs are
+# enabled, which cuts the build and the final binary noticeably.
+smithay = { version = "0.7", default-features = false, features = [
+    "backend_winit",
+    "backend_drm",
+    "backend_gbm",
+    "backend_udev",
+    "backend_libinput",
+    "backend_session_libseat",
+    "renderer_gl",
+    "wayland_frontend",
+    "xwayland",
+] }
+
+[dev-dependencies]
+# A real Wayland client for the headless end-to-end tests (`src/e2e.rs`).
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+tempfile = "3"
+
+[features]
+# Placeholder for X11 applications through Xwayland. NOT implemented yet: no
+# Xwayland server is started and no X11 window manager runs, so X11-only apps
+# (many games, Steam's own window) do not open. Wayland clients are unaffected.
+default = ["xwayland"]
+xwayland = []

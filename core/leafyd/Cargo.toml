@@ -1,0 +1,11 @@
+[package]
+name = "leafyd"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LeafyAOSP's root service: applies the settings, blocks adverts, freezes apps"
+
+[dependencies]
+leafy-schema = { path = "../schema" }
+libc = "0.2"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }

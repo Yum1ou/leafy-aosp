@@ -1,0 +1,26 @@
+Some encoders stay at the end of the stream after a flush: start them anew.
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -186 +186 @@
+-static int mediacodec_generate_extradata(AVCodecContext *avctx);
++static int mediacodec_generate_extradata(AVCodecContext *avctx, FFAMediaFormat *format);
+@@ -386 +386 @@
+-    ret = mediacodec_generate_extradata(avctx);
++    ret = mediacodec_generate_extradata(avctx, format);
+@@ -644 +644 @@
+-static int mediacodec_generate_extradata(AVCodecContext *avctx)
++static int mediacodec_generate_extradata(AVCodecContext *avctx, FFAMediaFormat *format)
+@@ -688 +688,12 @@
+-        ff_AMediaCodec_flush(s->codec);
++        char *mime = NULL;
++        ff_AMediaFormat_getString(format, "mime", &mime);
++        ff_AMediaCodec_stop(s->codec);
++        ff_AMediaCodec_delete(s->codec);
++        s->codec = s->name ? ff_AMediaCodec_createCodecByName(s->name, s->use_ndk_codec)
++                           : ff_AMediaCodec_createEncoderByType(mime, s->use_ndk_codec);
++        av_freep(&mime);
++        s->extradata_size = 0;
++        if (!s->codec ||
++            ff_AMediaCodec_configure(s->codec, format, s->window, NULL, ff_AMediaCodec_getConfigureFlagEncode(s->codec)) ||
++            ff_AMediaCodec_start(s->codec))
++            ret = AVERROR_EXTERNAL;

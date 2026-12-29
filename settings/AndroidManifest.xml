@@ -1,0 +1,46 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.leafy.settings">
+    <!-- What Leafy's own parts tell one another. -->
+    <permission android:name="org.leafy.permission.INSIDE" android:protectionLevel="signature"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER_COMPONENT"/>
+    <uses-permission android:name="android.permission.AMBIENT_WALLPAPER"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <!-- Kept in storage that opens before the first unlock: the lock screen needs the values too. -->
+    <application android:label="@string/app" android:icon="@mipmap/ic_app" android:theme="@style/Leafy" android:allowBackup="false"
+        android:extractNativeLibs="false" android:enableOnBackInvokedCallback="true" android:defaultToDeviceProtectedStorage="true" android:directBootAware="true">
+        <activity android:name="org.leafy.app.MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|layoutDirection|locale|fontScale|assetsPaths"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <meta-data android:name="app" android:value="settings"/>
+        </activity>@TILES@
+        <activity-alias android:name="org.leafy.settings.Looks" android:targetActivity="org.leafy.app.MainActivity" android:exported="true">
+            <meta-data android:name="app" android:value="settings"/>
+            <meta-data android:name="page" android:value="looks"/>
+        </activity-alias>
+        <!-- What music apps open as their equaliser. -->
+        <activity-alias android:name="org.leafy.settings.Fx" android:targetActivity="org.leafy.app.MainActivity" android:exported="true" android:label="@string/sound">
+            <intent-filter><action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.CATEGORY_CONTENT_MUSIC"/></intent-filter>
+            <meta-data android:name="app" android:value="settings"/>
+            <meta-data android:name="page" android:value="sound"/>
+        </activity-alias>
+        <activity android:name="org.leafy.settings.Pick" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <service android:name="org.leafy.settings.Wall" android:exported="true" android:permission="android.permission.BIND_WALLPAPER" android:label="LeafyAOSP">
+            <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/wall"/>
+        </service>
+        <service android:name="org.leafy.settings.Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- Who may ask is decided inside (Store.trust). -->
+        <provider android:name="org.leafy.settings.Store" android:authorities="org.leafy.settings" android:exported="true"/>
+    </application>
+</manifest>

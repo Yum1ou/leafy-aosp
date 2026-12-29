@@ -1,0 +1,9 @@
+[package]
+name = "leafy-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Themes Firefox/LibreWolf and Chromium browsers to match LeafyUI"
+
+[dependencies]
+leafy-core = { workspace = true }

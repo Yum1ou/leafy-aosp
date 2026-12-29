@@ -1,0 +1,32 @@
+{
+  "magic-mount": {
+    "file": "magic_mount_rs-4.3.1-1017-universal.zip",
+    "repo": "Tools-cx-app/meta-magic_mount-rs",
+    "sha256": "3e69839e7ab7f36b312dbbf22a038dcdbc02b69c3b52ec608dba41b1c1e3f771",
+    "url": "https://github.com/Tools-cx-app/meta-magic_mount-rs/releases/download/v4.3.1/magic_mount_rs-4.3.1-1017-universal.zip"
+  },
+  "neozygisk": {
+    "file": "NeoZygisk-v2.4-289-release.zip",
+    "repo": "JingMatrix/NeoZygisk",
+    "sha256": "93a1425c67bb89f58a0dcb9fc823ec93f6472214f221e667a70b67c6a6e061a1",
+    "url": "https://github.com/JingMatrix/NeoZygisk/releases/download/v2.4/NeoZygisk-v2.4-289-release.zip"
+  },
+  "vector": {
+    "file": "Vector-v2.2-3080-Release.zip",
+    "repo": "JingMatrix/Vector",
+    "sha256": "9ee8323575d615f7b3f1076ff60b2a63a49390ef11881b52632311a37f6f79cc",
+    "url": "https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Release.zip"
+  },
+  "zxing": {
+    "file": "zxing-core-3.5.3.jar",
+    "repo": "zxing/zxing",
+    "sha256": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82",
+    "url": "https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar"
+  },
+  "apatch": {
+    "file": "APatch_11307_6ccd02f_HEAD-release-signed.apk",
+    "repo": "bmax121/APatch",
+    "sha256": "ebe74d0c404d438bae4a3195708463ec70e9e4e54450b51a991cc9e735e57be5",
+    "url": "https://github.com/bmax121/APatch/releases/download/11307/APatch_11307_6ccd02f_HEAD-release-signed.apk"
+  }
+}

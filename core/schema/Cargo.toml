@@ -1,0 +1,6 @@
+[package]
+name = "leafy-schema"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LeafyAOSP's settings: what there is, its defaults and who listens"

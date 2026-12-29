@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.leafy.@NAME@">
+    @PERMS@
+    <queries><provider android:authorities="org.leafy.settings"/><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="content" android:mimeType="*/*"/></intent></queries>
+    <application android:label="@string/app" android:icon="@mipmap/ic_app" android:theme="@style/Leafy" android:allowBackup="true"
+        android:extractNativeLibs="false" android:enableOnBackInvokedCallback="true" android:hasFragileUserData="true">
+        <activity android:name="org.leafy.app.MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|layoutDirection|locale|fontScale|assetsPaths"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <meta-data android:name="app" android:value="@NAME@"/>
+            <meta-data android:name="files" android:value="@FILES@"/>
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            @OPENER@
+        </activity>
+        @MORE@
+    </application>
+</manifest>

@@ -1,0 +1,7 @@
+{
+  "manifest_version": 2,
+  "name": "LeafyUI: YouTube",
+  "version": "@version@",
+  "description": "What is chosen for YouTube in the settings of LeafyUI.",@parts@
+  "browser_specific_settings": { "gecko": { "id": "leafy-youtube@leafyui" } }
+}

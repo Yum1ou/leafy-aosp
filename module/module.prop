@@ -1,0 +1,6 @@
+id=leafyaosp
+name=LeafyAOSP
+version=@VERSION@
+versionCode=@CODE@
+author=Yum1ou
+description=LineageOS 24 the Leafy way: one place for looks, privacy, battery and gestures, in Android's own Settings.

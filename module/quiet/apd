@@ -1,0 +1,2 @@
+#!/system/bin/sh
+# Magic Mount would write its state over the line about a module of its own.
