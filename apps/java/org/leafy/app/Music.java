@@ -143,6 +143,18 @@ final class Music extends Part {
                 a.runOnUiThread(() -> { try { a.startIntentSenderForResult(ask.getIntentSender(), 9, null, 0, 0, 0); } catch (Exception e) { /* Nothing to ask with. */ } });
                 return "";
             }
+            // Address, tab, album and artist: what a public catalogue knows of the song.
+            case "covers": {
+                String[] of = arg.split("\n", 2);
+                StringBuilder b = new StringBuilder();
+                for (String[] f : covers(of[0], of.length > 1 ? of[1] : "")) b.append(f[0]).append('\t').append(f[1]).append(" — ").append(f[2]).append('\n');
+                return b.toString();
+            }
+            case "webcover": {
+                java.io.File f = new java.io.File(a.getCacheDir(), "cover.jpg");
+                java.nio.file.Files.write(f.toPath(), load(arg));
+                return f.getPath();
+            }
             case "clip": {
                 var clip = a.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
                 return clip == null || clip.getItemCount() == 0 ? "" : clip.getItemAt(0).coerceToText(a).toString();
@@ -150,13 +162,15 @@ final class Music extends Part {
             // A copy to work on: the song itself is only touched when the copy is good.
             case "edit": {
                 Uri u = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(arg));
-                java.io.File copy = new java.io.File(a.getCacheDir(), "edited");
+                java.io.File copy = new java.io.File(a.getCacheDir(), "edited-" + arg);
                 try (var in = a.getContentResolver().openInputStream(u); var out = new java.io.FileOutputStream(copy)) { in.transferTo(out); }
                 return copy.getPath();
             }
             case "edited": {
-                changed = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(arg));
-                android.app.PendingIntent ask = MediaStore.createWriteRequest(a.getContentResolver(), List.of(changed));
+                List<Uri> all = new ArrayList<>();
+                for (String id : arg.split(" ")) all.add(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(id)));
+                changed = all;
+                android.app.PendingIntent ask = MediaStore.createWriteRequest(a.getContentResolver(), all);
                 a.runOnUiThread(() -> { try { a.startIntentSenderForResult(ask.getIntentSender(), 10, null, 0, 0, 0); } catch (Exception e) { a.tell("refused\n" + e.getMessage()); } });
                 return "";
             }
@@ -168,17 +182,19 @@ final class Music extends Part {
         }
     }
 
-    private Uri changed;
+    private List<Uri> changed;
     private String dressed;
 
     @Override
     void result(int code, Intent data) {
         if (code == 10 && changed != null) {
-            Uri u = changed;
+            List<Uri> all = changed;
             changed = null;
             new Thread(() -> {
-                java.io.File copy = new java.io.File(a.getCacheDir(), "edited");
-                if (a.checkUriPermission(u, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) { copy.delete(); return; }
+                List<String> paths = new ArrayList<>();
+                for (Uri u : all) {
+                java.io.File copy = new java.io.File(a.getCacheDir(), "edited-" + ContentUris.parseId(u));
+                if (a.checkUriPermission(u, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) { copy.delete(); continue; }
                 try (var in = new java.io.FileInputStream(copy); var out = a.getContentResolver().openOutputStream(u, "rwt")) {
                     in.transferTo(out);
                 } catch (Exception e) {
@@ -186,9 +202,10 @@ final class Music extends Part {
                     return;
                 }
                 copy.delete();
-                String path = "";
-                try (var c = a.getContentResolver().query(u, new String[] {MediaStore.Audio.Media.DATA}, null, null, null)) { if (c != null && c.moveToFirst()) path = c.getString(0); }
-                android.media.MediaScannerConnection.scanFile(a, new String[] {path}, null, (p, n) -> a.tell("changed\n"));
+                try (var c = a.getContentResolver().query(u, new String[] {MediaStore.Audio.Media.DATA}, null, null, null)) { if (c != null && c.moveToFirst()) paths.add(c.getString(0)); }
+                }
+                var left = new java.util.concurrent.atomic.AtomicInteger(paths.size());
+                if (!paths.isEmpty()) android.media.MediaScannerConnection.scanFile(a, paths.toArray(new String[0]), null, (p, n) -> { if (left.decrementAndGet() == 0) a.tell("changed\n"); });
             }).start();
         } else if (code == 11 && data != null && data.getData() != null) {
             Uri from = data.getData();
@@ -221,13 +238,73 @@ final class Music extends Part {
         return out.toByteArray();
     }
 
+    private static final java.util.Set<Long> NONE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static byte[] load(String url) throws java.io.IOException {
+        var u = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        u.setConnectTimeout(8000);
+        u.setReadTimeout(15000);
+        try (var in = u.getInputStream()) { return in.readNBytes(8 << 20); }
+    }
+
+    /** Up to six: the picture's address, the album, the artist. Only of this artist. */
+    static List<String[]> covers(String title, String artist) throws Exception {
+        String first = artist.split("[;/]")[0].trim();
+        String t = new String(load("https://itunes.apple.com/search?media=music&entity=song&limit=20&term=" + java.net.URLEncoder.encode(title + " " + first, "UTF-8")), java.nio.charset.StandardCharsets.UTF_8);
+        var all = new org.json.JSONObject(t).getJSONArray("results");
+        List<String[]> out = new ArrayList<>();
+        java.util.Set<String> had = new java.util.HashSet<>();
+        for (int i = 0; i < all.length() && out.size() < 6; i++) {
+            var o = all.getJSONObject(i);
+            String who = o.optString("artistName"), art = o.optString("artworkUrl100"), album = o.optString("collectionName");
+            boolean same = !first.isEmpty() && (who.toLowerCase().contains(first.toLowerCase()) || first.toLowerCase().contains(who.toLowerCase()));
+            if (same && !art.isEmpty() && had.add(album)) out.add(new String[] {art.replace("100x100bb", "1000x1000bb"), album.replace('\t', ' '), who.replace('\t', ' ')});
+        }
+        return out;
+    }
+
+    /** A song without a cover gets one from the network, as it gets its words; the file stays as it is. */
+    private static Bitmap missing(Context c, long id, int side) {
+        java.io.File f = new java.io.File(c.getFilesDir(), "covers/" + id + ".jpg");
+        try {
+            if (!f.exists()) {
+                java.io.File set = new java.io.File(c.getFilesDir(), "config/music");
+                boolean off = set.exists() && java.nio.file.Files.readAllLines(set.toPath()).contains("net 0");
+                if (off || Looper.getMainLooper().isCurrentThread() || !NONE.add(id)) return null;
+                String title = "", artist = "", album = "";
+                try (var q = c.getContentResolver().query(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), new String[] {"title", "artist", "album"}, null, null, null)) {
+                    if (q != null && q.moveToFirst()) { title = q.getString(0); artist = q.getString(1); album = q.getString(2); }
+                }
+                if (title == null || artist == null || artist.isEmpty() || artist.equals(MediaStore.UNKNOWN_STRING)) return null;
+                List<String[]> all = covers(title, artist);
+                if (all.isEmpty()) return null;
+                String[] best = all.get(0);
+                for (String[] x : all) if (x[1].equalsIgnoreCase(album)) { best = x; break; }
+                f.getParentFile().mkdirs();
+                java.nio.file.Files.write(f.toPath(), load(best[0]));
+            }
+            var o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = Math.max(1, 1000 / Math.max(side, 1));
+            return android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+        } catch (Exception e) {
+            // Asked again when the app starts anew.
+            return null;
+        }
+    }
+
     static Bitmap art(Context c, long id, int side) throws Exception {
         if (id < 0) {
             Net.Song s = Net.of(c).get(id);
             if (s == null) throw new java.io.IOException("unknown");
             return Net.of(c).art(s.art(), side);
         }
-        Bitmap b = c.getContentResolver().loadThumbnail(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), new Size(side, side), null);
+        Bitmap b;
+        try {
+            b = c.getContentResolver().loadThumbnail(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), new Size(side, side), null);
+        } catch (java.io.IOException e) {
+            b = missing(c, id, side);
+            if (b == null) throw e;
+        }
         if (b.getWidth() == b.getHeight()) return b;
         int s = Math.min(b.getWidth(), b.getHeight());
         return Bitmap.createBitmap(b, (b.getWidth() - s) / 2, (b.getHeight() - s) / 2, s, s);

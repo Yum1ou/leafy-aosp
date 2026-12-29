@@ -196,7 +196,7 @@ void main() {
     if (u_lens.x > 0.5 && kind.w > 0.0) {
       // Clear glass: what is behind shows nearly sharp in the rounded edge,
       // squeezed and turned as a thick pane turns it, with a thin glint.
-      slab = min(u_fx.z, min(rect.z, rect.w) * 0.3);
+      slab = min(u_fx.z * 1.3, min(rect.z, rect.w) * 0.42);
       if (slab > 1.0 && -d < slab && u_fx.x > 0.0) {
         vec2 e = vec2(1.0, 0.0);
         vec2 g = vec2(sdf(p + e.xy, rect, corners, kind.z) - sdf(p - e.xy, rect, corners, kind.z), sdf(p + e.yx, rect, corners, kind.z) - sdf(p - e.yx, rect, corners, kind.z));
@@ -205,11 +205,15 @@ void main() {
         float steep = atan(x * x * x / pow(max(1.0 - x4, 0.0001), 0.75)), bend = tan(steep - asin(sin(steep) / 1.5));
         vec2 off = g * slab * bend * 2.6 * u_fx.x, side = off * (0.05 + 0.25 * u_fx.y);
         vec3 c = vec3(clear(p - off - side).r, clear(p - off).g, clear(p - off + side).b);
-        c = mix(c, u_fill.rgb, u_fill.a * 0.8);
-        float to = dot(g, vec2(-0.5547, -0.8321)), glint = clamp(1.0 + d / max(u_fx.z * 0.1, 1.2), 0.0, 1.0) * pow(abs(to), 2.5) * (to > 0.0 ? 0.55 : 0.32);
-        c += glint * min(u_fx.x, 1.0);
-        float a = smoothstep(0.0, 0.8, x) * min(u_fx.x * 3.0, 1.0) * cov * color.a;
-        bent = vec4(clamp(c, 0.0, 1.0) * a, a);
+        // Only the difference it makes: the pane keeps its own colour, and over
+        // an even ground there is nothing but the glint.
+        vec3 d2 = (c - texture(u_ground, (p - u_cover.xy) / u_cover.zw).rgb) * smoothstep(0.0, 0.35, x) * min(u_fx.x, 1.0) * 0.85;
+        // A hair of light where the edge faces it, in the colour of what is behind.
+        float to = dot(g, vec2(-0.5547, -0.8321)), hair = smoothstep(1.6, 0.4, abs(-d - 0.9));
+        vec3 glint = (c * 0.75 + 0.1) * hair * (0.12 + 0.88 * to * to) * (to > 0.0 ? 0.5 : 0.28);
+        vec3 up = max(d2, 0.0) + glint * min(u_fx.x, 1.0), down = max(-d2, 0.0);
+        float on = cov * color.a, dark = clamp(max(down.r, max(down.g, down.b)) * 1.3, 0.0, 0.7);
+        bent = vec4(clamp(up, 0.0, 1.0), dark) * on;
       }
     } else if (slab > 1.0 && -d < slab) {
       vec2 e = vec2(1.0, 0.0);
@@ -225,8 +229,8 @@ void main() {
       vec3 c = ground(p - off);
       if (u_fx.y > 0.01) { c.r = ground(p - off - side).r; c.b = ground(p - off + side).b; }
       // Light gathers where the glass is thickest to the eye.
-      c += (c + 0.04) * kk * 0.35 * u_fx.x * (0.4 - 0.6 * dot(g, vec2(0.5547, 0.8321)));
-      float a = min(kk * 1.6, 0.9) * min(u_fx.x * 2.0, 1.0) * cov * color.a;
+      c += c * kk * 0.12 * u_fx.x * (0.4 - 0.6 * dot(g, vec2(0.5547, 0.8321)));
+      float a = min(kk * 1.1, 0.55) * min(u_fx.x * 2.0, 1.0) * cov * color.a;
       bent = vec4(clamp(c, 0.0, 1.0) * a, a);
     }
     if (-d >= b + 0.5 || b <= 0.0) { if (bent.a <= 0.0) discard; frag = bent; return; }

@@ -6,7 +6,7 @@ What if you could have everything you need from a custom ROM, but clean, pretty 
 
 *Click it to watch the whole trailer, with music*
 
-> This is an early preview. It runs well in the emulator, but hasn't been tried on a real phone yet, so back up your files first and keep your ROM's boot image
+> This is an early preview. It runs on its first real phone, a Redmi 8A with 2 GB of RAM, but that's the only one so far, so back up your files first and keep your ROM's boot image
 
 ##
  **Design**
