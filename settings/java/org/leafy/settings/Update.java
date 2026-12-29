@@ -80,7 +80,7 @@ public final class Update extends JobService {
         }
     }
 
-    private static HttpURLConnection dial(String url) throws IOException {
+    static HttpURLConnection dial(String url) throws IOException {
         HttpURLConnection u = (HttpURLConnection) URI.create(url).toURL().openConnection();
         u.setConnectTimeout(15000);
         u.setReadTimeout(30000);

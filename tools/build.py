@@ -134,7 +134,7 @@ EXTRA = {
         "opens": filter_("android.media.action.STILL_IMAGE_CAMERA") + filter_("android.media.action.STILL_IMAGE_CAMERA_SECURE") + filter_("android.media.action.VIDEO_CAMERA"),
         "answers": filter_("android.media.action.IMAGE_CAPTURE") + filter_("android.media.action.VIDEO_CAPTURE") + filter_("com.google.zxing.client.android.SCAN"),
     },
-    "gallery": {"perms": "", "answers": filter_("PICK GET_CONTENT", types="image/* video/* vnd.android.cursor.dir/image vnd.android.cursor.dir/video")},
+    "gallery": {"perms": "USE_BIOMETRIC", "answers": filter_("PICK GET_CONTENT", types="image/* video/* vnd.android.cursor.dir/image vnd.android.cursor.dir/video")},
     "files": {"perms": "", "answers": filter_("GET_CONTENT", types="*/*")},
     "streams": {
         "perms": "INTERNET",
@@ -399,6 +399,7 @@ def apps(names, abis, shared=False):
             perms = '<uses-permission android:name="android.permission.VIBRATE"/>'
             more = ('<service android:name="org.leafy.app.Keyboard" android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD">'
                     '<intent-filter><action android:name="android.view.InputMethod"/></intent-filter><meta-data android:name="android.view.im" android:resource="@xml/keyboard"/></service>')
+            manifest = manifest.replace("<queries>", '<queries><intent><action android:name="android.view.InputMethod"/></intent>', 1)
             own.append(ROOT / "apps/keyboard")
         if name == "music":
             # A server at home seldom has a certificate.
@@ -414,7 +415,7 @@ def apps(names, abis, shared=False):
             manifest = manifest.replace('<category android:name="android.intent.category.LAUNCHER"/>', '<category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/>')
             opener = '<intent-filter><action android:name="android.intent.action.ALL_APPS"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>'
             more = '<activity android:name="org.leafy.app.Pin" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"><intent-filter><action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>'
-            perms = "".join(f'<uses-permission android:name="android.permission.{p}"/>' for p in ("QUERY_ALL_PACKAGES", "EXPAND_STATUS_BAR", "REQUEST_DELETE_PACKAGES", "MEDIA_CONTENT_CONTROL", "READ_WALLPAPER_INTERNAL", "SET_WALLPAPER", "BIND_APPWIDGET", "VIBRATE")) + '<uses-permission android:name="org.leafy.permission.INSIDE"/>'
+            perms = "".join(f'<uses-permission android:name="android.permission.{p}"/>' for p in ("QUERY_ALL_PACKAGES", "EXPAND_STATUS_BAR", "REQUEST_DELETE_PACKAGES", "MEDIA_CONTENT_CONTROL", "READ_WALLPAPER_INTERNAL", "SET_WALLPAPER", "BIND_APPWIDGET", "VIBRATE", "USE_BIOMETRIC")) + '<uses-permission android:name="org.leafy.permission.INSIDE"/>'
         if ".VIBRATE\"" not in perms:
             perms += '<uses-permission android:name="android.permission.VIBRATE"/>'
         for k, v in {"@MORE@": more + (SHARED if name != "keyboard" else ""), "@PERMS@": perms, "@OPENER@": opener, "@FILES@": str(files).lower(), "@NAME@": name}.items():

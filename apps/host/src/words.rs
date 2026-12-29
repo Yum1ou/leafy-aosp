@@ -4,11 +4,11 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-const PL: &str = include_str!("../words/pl.txt");
+/// English is always here; the phone's own languages come through Settings.
 const EN: &str = include_str!("../words/en.txt");
 
 struct Word {
-    text: &'static str,
+    text: Cow<'static, str>,
     bare: Cow<'static, str>,
     /// Place among the frequent ones of its language.
     rank: f32,
@@ -18,21 +18,7 @@ struct Word {
 fn bare(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'ą' | 'á' | 'à' | 'â' | 'ä' => 'a',
-            'ć' | 'č' | 'ç' => 'c',
-            'ę' | 'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ï' | 'î' => 'i',
-            'ł' => 'l',
-            'ń' | 'ñ' => 'n',
-            'ó' | 'ö' | 'ô' => 'o',
-            'ś' | 'š' => 's',
-            'ú' | 'ü' | 'ů' => 'u',
-            'ý' => 'y',
-            'ż' | 'ź' | 'ž' => 'z',
-            '’' => '\'',
-            c => c,
-        })
+        .map(leafy_shell::tongues::base)
         .collect()
 }
 
@@ -59,7 +45,8 @@ pub struct Words {
 
 /// The word being typed now and the finished one before it.
 pub fn parts(before: &str) -> (&str, &str) {
-    let letter = |c: char| c.is_alphabetic() || c == '\'' || c == '’';
+    // (Signs that join or silence letters in Indic scripts and Persian too.)
+    let letter = |c: char| c.is_alphabetic() || matches!(c, '\'' | '’' | '\u{200c}' | '\u{200d}' | '\u{300}'..='\u{36f}' | '\u{93c}' | '\u{94d}' | '\u{9cd}' | '\u{bcd}' | '\u{c4d}' | '\u{dca}' | '\u{d4d}');
     let start = before.char_indices().rev().take_while(|(_, c)| letter(*c)).last().map_or(before.len(), |(i, _)| i);
     let rest = before[..start].trim_end_matches(' ');
     if rest.len() == start && start > 0 {
@@ -71,10 +58,34 @@ pub fn parts(before: &str) -> (&str, &str) {
 }
 
 impl Words {
-    pub fn load(polish: bool) -> Words {
-        let list = |t: &'static str, k: f32| t.lines().enumerate().map(move |(i, w)| Word { text: w, bare: if w.is_ascii() { Cow::Borrowed(w) } else { bare(w).into() }, rank: (i as f32 + 4.0) * k });
-        let (p, e) = if polish { (1.0, 5.0) } else { (12.0, 1.0) };
-        Words { all: list(PL, p).chain(list(EN, e)).collect(), ..Words::default() }
+    /// `lists`: the phone's languages, the first one before all.
+    pub fn load(lists: &[String]) -> Words {
+        let mut w = Words::default();
+        let mut add = |t: Cow<'static, str>, k: f32| {
+            let word = |(i, text): (usize, Cow<'static, str>)| Word { bare: if text.is_ascii() { text.clone() } else { bare(&text).into() }, text, rank: (i as f32 + 4.0) * k };
+            match t {
+                Cow::Borrowed(t) => w.all.extend(t.lines().map(Cow::Borrowed).enumerate().map(word)),
+                Cow::Owned(t) => w.all.extend(t.lines().map(|l| Cow::Owned(l.to_string())).enumerate().map(word)),
+            }
+        };
+        let mut at = 0;
+        let mut english = false;
+        for l in lists {
+            // Each next language is meant less often.
+            let k = 1.0 + 4.0 * at as f32;
+            if l == "en" {
+                add(Cow::Borrowed(EN), k);
+                english = true;
+            } else {
+                let Ok(t) = std::fs::read_to_string(crate::keyboard::list(l)) else { continue };
+                add(Cow::Owned(t), k);
+            }
+            at += 1;
+        }
+        if !english {
+            add(Cow::Borrowed(EN), 1.0 + 4.0 * at as f32);
+        }
+        w
     }
 
     pub fn is_empty(&self) -> bool {
@@ -160,8 +171,8 @@ impl Words {
             slip(&chars, &bare.chars().collect::<Vec<_>>()).then_some(rank * 3.0 + 200.0)
         };
         for w in &self.all {
-            if let Some(s) = score(w.text, &w.bare, w.rank) {
-                put(s, w.text);
+            if let Some(s) = score(&w.text, &w.bare, w.rank) {
+                put(s, &w.text);
             }
         }
         for (w, n) in &self.own {
@@ -190,6 +201,50 @@ impl Words {
                 }
             })
             .collect()
+    }
+}
+
+impl Words {
+    /// The word is right as it is: in a list, or typed here more than once.
+    fn known(&self, word: &str) -> bool {
+        let w = word.to_lowercase();
+        self.own.get(&w).or_else(|| self.own.get(word)).is_some_and(|n| *n > 1) || self.all.iter().any(|a| a.text == w || a.text == word || a.text.to_lowercase() == w)
+    }
+
+    /// What was surely meant instead of `word`; nothing for a known one, a name in capitals or a doubt.
+    pub fn fix(&self, word: &str, last: &str) -> Option<String> {
+        let n = word.chars().count();
+        if n < 2 || self.is_empty() || word.chars().skip(1).any(char::is_uppercase) || self.known(word) {
+            return None;
+        }
+        let key = bare(word);
+        let chars: Vec<char> = key.chars().collect();
+        self.offer(word, last).into_iter().find(|o| {
+            let b = bare(o);
+            // Only marks are missing; or one slip in a word long enough to tell.
+            let there: Vec<char> = b.chars().collect();
+            let swapped = || chars.len() == there.len() && chars.iter().all(|c| there.contains(c));
+            b == key || slip(&chars, &there) && (n > 3 || n == 3 && swapped())
+        })
+    }
+
+    /// How likely each letter is after what is typed of a word; empty when nothing goes on from here.
+    pub fn next(&self, word: &str) -> Vec<(char, f32)> {
+        let key = bare(word);
+        if key.is_empty() {
+            return Vec::new();
+        }
+        let mut sum: Vec<(char, f32)> = Vec::new();
+        for w in &self.all {
+            let Some(c) = w.bare.strip_prefix(key.as_str()).and_then(|r| r.chars().next()) else { continue };
+            match sum.iter_mut().find(|s| s.0 == c) {
+                Some(s) => s.1 += 1.0 / w.rank,
+                None => sum.push((c, 1.0 / w.rank)),
+            }
+        }
+        let all: f32 = sum.iter().map(|s| s.1).sum();
+        sum.iter_mut().for_each(|s| s.1 /= all);
+        sum
     }
 }
 

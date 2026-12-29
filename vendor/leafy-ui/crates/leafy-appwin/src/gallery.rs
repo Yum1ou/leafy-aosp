@@ -479,9 +479,16 @@ enum Btn {
     Edit,
     Share,
     Sort,
+    /// The locked space; and one picture into it or out of it.
+    Vault,
+    Lock,
 }
 
 pub struct Gallery {
+    /// This is the locked space: pictures only this app can read.
+    vault: bool,
+    /// One on its way into the locked space or out of it.
+    moving: Option<Receiver<Result<(), String>>>,
     mine: leafy_core::appset::Mine,
     dirs: Vec<PathBuf>,
     /// Only this folder, not the ones inside (a photo was opened from it).
@@ -540,6 +547,8 @@ impl Gallery {
         }
         let mine = crate::kit::mine();
         let mut g = Gallery {
+            vault: false,
+            moving: None,
             dirs,
             flat,
             items,
@@ -577,6 +586,49 @@ impl Gallery {
         }
         g.start_scan();
         g
+    }
+
+    /// The locked space. What was thrown away there the last time is gone now.
+    #[cfg(target_os = "android")]
+    pub fn vault() -> Gallery {
+        let dir = vault_dir();
+        let _ = std::fs::remove_dir_all(dir.join(".gone"));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut g = Gallery::new(Some(dir));
+        g.vault = true;
+        crate::sys::call_bool("secret", true);
+        g
+    }
+
+    /// The open picture goes behind the lock, or back to where it was.
+    fn lock_open(&mut self) {
+        if self.moving.is_some() {
+            return;
+        }
+        let Some((at, item)) = self.view.as_ref().map(|v| v.at).and_then(|at| Some((at, self.item(at)?.clone()))) else { return };
+        let (tx, rx) = channel();
+        let (out, path) = (self.vault, item.path.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(if out { unlock_file(&path) } else { lock_file(&path) }.map_err(|e| e.to_string()));
+        });
+        self.moving = Some(rx);
+        self.say(t(if out { "Back among the others" } else { "Behind the lock" }).to_string(), None);
+        self.drop_item(at, &item.path);
+    }
+
+    /// One is not here any more; the next one takes its place.
+    fn drop_item(&mut self, at: usize, path: &Path) {
+        self.items.retain(|i| i.path != path);
+        self.apply_filter();
+        let last = self.shown.len().checked_sub(1);
+        self.selected = last.map(|l| at.min(l));
+        match (last, &mut self.view) {
+            (Some(l), Some(v)) => {
+                v.at = at.min(l);
+                (v.zoom, v.zoom_to, v.pan, v.pan_to) = (1.0, 1.0, (0.0, 0.0), (0.0, 0.0));
+            }
+            _ => self.view = None,
+        }
     }
 
     /// Play a film file straight away: no window needed.
@@ -753,20 +805,20 @@ impl Gallery {
 
     fn trash_open(&mut self) {
         let Some((at, item)) = self.view.as_ref().map(|v| v.at).or(self.selected).and_then(|at| Some((at, self.item(at)?.clone()))) else { return };
-        match leafy_core::fsio::trash(&item.path) {
+        // From the locked space nothing goes to the common trash.
+        let gone = if self.vault {
+            let bin = vault_dir().join(".gone");
+            std::fs::create_dir_all(&bin).and_then(|_| {
+                let to = bin.join(item.path.file_name().unwrap_or_default());
+                std::fs::rename(&item.path, &to).map(|_| to)
+            })
+        } else {
+            leafy_core::fsio::trash(&item.path)
+        };
+        match gone {
             Ok(bin) => {
-                self.say(t("Moved to Trash").to_string(), Some(bin));
-                self.items.retain(|i| i.path != item.path);
-                self.apply_filter();
-                let last = self.shown.len().checked_sub(1);
-                self.selected = last.map(|l| at.min(l));
-                match (last, &mut self.view) {
-                    (Some(l), Some(v)) => {
-                        v.at = at.min(l);
-                        (v.zoom, v.zoom_to, v.pan, v.pan_to) = (1.0, 1.0, (0.0, 0.0), (0.0, 0.0));
-                    }
-                    _ => self.view = None,
-                }
+                self.say(t(if self.vault { "Deleted" } else { "Moved to Trash" }).to_string(), Some(bin));
+                self.drop_item(at, &item.path);
             }
             Err(e) => self.say(format!("{}: {e}", t("Could not move to Trash")), None),
         }
@@ -799,6 +851,8 @@ impl Gallery {
                 }
             }
             Btn::Sort => app::next("sort".into()),
+            Btn::Vault => app::next(if self.vault { "" } else { "vault" }.into()),
+            Btn::Lock => self.lock_open(),
             Btn::Wallpaper if cfg!(target_os = "android") => {
                 if let Some(item) = self.view.as_ref().and_then(|v| self.item(v.at)) {
                     app::next(format!("wall\n{}", item.path.display()));
@@ -833,7 +887,8 @@ impl Gallery {
             }
             Btn::Undo => {
                 if let Some((_, _, Some(bin))) = self.note.take() {
-                    match leafy_core::fsio::restore(&bin) {
+                    let back = if self.vault { std::fs::rename(&bin, vault_dir().join(bin.file_name().unwrap_or_default())) } else { leafy_core::fsio::restore(&bin).map(drop) };
+                    match back {
                         Ok(_) => self.start_scan(),
                         Err(e) => self.say(format!("{}: {e}", t("Could not restore")), None),
                     }
@@ -1013,12 +1068,21 @@ impl Gallery {
         }
 
         // Header: the filter, and how many there are.
-        let sort = if cfg!(target_os = "android") { 52.0 * s } else { 0.0 };
-        if sort > 0.0 {
-            let q = Rect::new(area.right() - 44.0 * s, self.area.y + 14.0 * s, 44.0 * s, 44.0 * s);
-            ui::icon_button(ui, "sort", q, crate::g::STYLE, false, true);
+        let mut signs: Vec<(Btn, char)> = Vec::new();
+        #[cfg(target_os = "android")]
+        if !PICK.load(std::sync::atomic::Ordering::Relaxed) && !self.flat {
+            signs.push((Btn::Vault, if self.vault { crate::g::LOCK_OPEN } else { crate::g::LOCK }));
+        }
+        #[cfg(target_os = "android")]
+        if !self.vault {
+            signs.push((Btn::Sort, crate::g::STYLE));
+        }
+        let sort = if signs.is_empty() { 0.0 } else { (signs.len() as f32 * 48.0 + 4.0) * s };
+        for (i, (btn, ch)) in signs.iter().enumerate() {
+            let q = Rect::new(area.right() - ((signs.len() - i) as f32 * 48.0 - 4.0) * s, self.area.y + 14.0 * s, 44.0 * s, 44.0 * s);
+            ui::icon_button(ui, &format!("{btn:?}"), q, *ch, false, true);
             if self.view.is_none() {
-                self.buttons.push((q, Btn::Sort));
+                self.buttons.push((q, *btn));
             }
         }
         let bar = Rect::new(area.x, self.area.y + 14.0 * s, (420.0 * s).min(area.w - sort), 44.0 * s);
@@ -1036,7 +1100,7 @@ impl Gallery {
 
         if self.shown.is_empty() {
             let (title, hint) = if self.scanned {
-                (t("Nothing here yet"), self.dirs.iter().map(|d| tilde(d)).collect::<Vec<_>>().join(", "))
+                (t("Nothing here yet"), if self.vault { t("The padlock under an open picture brings it here").to_string() } else { self.dirs.iter().map(|d| tilde(d)).collect::<Vec<_>>().join(", ") })
             } else {
                 (t("Looking for pictures…"), String::new())
             };
@@ -1175,10 +1239,12 @@ impl Gallery {
         let mut tools: Vec<(Btn, char, bool)> = Vec::new();
         let phone = cfg!(target_os = "android");
         if phone {
-            if !film {
+            if !film && !self.vault {
                 tools.push((Btn::Edit, crate::g::EDIT, false));
             }
             tools.push((Btn::Share, crate::g::SHARE, false));
+            #[cfg(target_os = "android")]
+            tools.push((Btn::Lock, if self.vault { crate::g::LOCK_OPEN } else { crate::g::LOCK }, false));
         }
         if !film {
             if !phone {
@@ -1194,17 +1260,19 @@ impl Gallery {
             tools.push((Btn::Folder, glyph::FOLDER, false));
         }
         tools.push((Btn::Trash, glyph::TRASH, false));
+        // (From the locked space a picture does not go on the wall.)
+        let paper = !film && !self.vault;
         let wall = t("Set as wallpaper");
         let full_w = ui.text.measure(wall, BOLD, 14.0 * s) + 62.0 * s;
         let tools_w = tools.len() as f32 * (b + gap) - gap;
-        let roomy = !film && tools_w + full_w + gap + pad * 3.0 < area.w;
-        let wall_w = if film { 0.0 } else if roomy { full_w + gap } else { b + gap };
+        let roomy = paper && tools_w + full_w + gap + pad * 3.0 < area.w;
+        let wall_w = if !paper { 0.0 } else if roomy { full_w + gap } else { b + gap };
         let w = tools_w + wall_w + 16.0 * s;
         let bar = Rect::new(area.x + (area.w - w) * 0.5, area.bottom() - pad - b - 16.0 * s, w, b + 16.0 * s);
         ui.scene.push_shadow_off(bar, 3.0 * s, bar.h * 0.5, Color::rgba(0, 0, 0, 90), 14.0 * s);
         ui::pane(ui.scene, ui.theme, bar, leafy_render::Corners::uniform(bar.h * 0.5), panel);
         let mut x = bar.x + 8.0 * s;
-        if !film {
+        if paper {
             let q = Rect::new(x, bar.y + 8.0 * s, wall_w - gap, b);
             if roomy {
                 ui::pill_button(ui, "wall", q, Some(glyph::MONITOR), wall, true);
@@ -1319,6 +1387,7 @@ impl Gallery {
             sym::HOME => self.move_selected(-(MAX_ITEMS as i32), 0),
             sym::END => self.move_selected(MAX_ITEMS as i32, 0),
             sym::DELETE => self.trash_open(),
+            sym::ESCAPE if self.vault => app::next(String::new()),
             sym::ESCAPE => self.selected = None,
             sym::RETURN | sym::KP_ENTER => {
                 if let Some(at) = self.selected {
@@ -1380,6 +1449,58 @@ fn tilde(p: &Path) -> String {
 
 fn quote(p: &Path) -> String {
     leafy_core::proc::quote(&p.display().to_string())
+}
+
+/// Pictures only this app can read.
+fn vault_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map_or_else(|| leafy_core::paths::home().join(".local/share"), PathBuf::from).join("vault")
+}
+
+/// Written whole and on the disk before the old one goes: never none, at worst two.
+fn carry(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
+    let to = std::iter::once(dir.join(&name)).chain((2..).map(|n| dir.join(format!("{stem} ({n}).{ext}")))).find(|p| !p.exists()).expect("endless");
+    let part = dir.join(format!(".{}.part", std::process::id()));
+    let done = (|| {
+        let (mut a, mut b) = (std::fs::File::open(from)?, std::fs::File::create(&part)?);
+        let meta = a.metadata()?;
+        if std::io::copy(&mut a, &mut b)? != meta.len() {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        let _ = b.set_modified(meta.modified()?);
+        b.sync_all()?;
+        std::fs::rename(&part, &to)
+    })();
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::remove_file(from) {
+        let _ = std::fs::remove_file(&to);
+        return Err(e);
+    }
+    Ok(to)
+}
+
+/// Where each came from is remembered beside them: lines "name<TAB>folder".
+fn lock_file(path: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let to = carry(path, &vault_dir())?;
+    let line = format!("{}\t{}\n", to.file_name().unwrap_or_default().to_string_lossy(), path.parent().unwrap_or(Path::new("")).display());
+    std::fs::OpenOptions::new().create(true).append(true).open(vault_dir().join(".from"))?.write_all(line.as_bytes())
+}
+
+fn unlock_file(path: &Path) -> std::io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let notes = std::fs::read_to_string(vault_dir().join(".from")).unwrap_or_default();
+    let home = notes.lines().rev().filter_map(|l| l.split_once('\t')).find(|l| l.0 == name).map(|l| PathBuf::from(l.1));
+    let usual = leafy_core::paths::home().join("Pictures");
+    match home.filter(|h| h.is_absolute()).map(|h| carry(path, &h)) {
+        Some(Ok(_)) => Ok(()),
+        _ => carry(path, &usual).map(drop),
+    }
 }
 
 fn play(path: &Path) {
@@ -1571,10 +1692,16 @@ impl App for Gallery {
 
     fn closing(&mut self) {
         crate::kit::keep(&self.mine, &[("gallery_cell", leafy_core::appset::Change::Num(self.cell))]);
+        #[cfg(target_os = "android")]
+        if self.vault {
+            // Left, also for a moment: locked again.
+            crate::sys::call_bool("secret", false);
+            app::next(String::new());
+        }
     }
 
     fn wakeup(&self) -> Option<Duration> {
-        if self.scan.is_some() || self.loader.working() {
+        if self.scan.is_some() || self.moving.is_some() || self.loader.working() {
             Some(Duration::from_millis(30))
         } else if self.note.is_some() || self.view.as_ref().is_some_and(|v| v.chrome > 0.0) {
             Some(Duration::from_millis(200))
@@ -1585,6 +1712,14 @@ impl App for Gallery {
 
     fn poll(&mut self) -> bool {
         let mut changed = false;
+        if let Some(done) = self.moving.as_ref().and_then(|m| m.try_recv().ok()) {
+            self.moving = None;
+            changed = true;
+            if let Err(e) = done {
+                self.say(format!("{}: {e}", t("Could not move it")), None);
+                self.start_scan();
+            }
+        }
         if let Some(Ok(items)) = self.scan.as_ref().map(|rx| rx.try_recv()) {
             self.scan = None;
             self.list(items);
@@ -1622,6 +1757,22 @@ impl App for Gallery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_carried_whole_and_never_over_another() {
+        let d = std::env::temp_dir().join(format!("leafy-vault-{}", std::process::id()));
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("x.jpg"), "new").unwrap();
+        std::fs::write(b.join("x.jpg"), "old").unwrap();
+        let to = carry(&a.join("x.jpg"), &b).unwrap();
+        assert_eq!(to, b.join("x (2).jpg"));
+        assert_eq!((std::fs::read(&to).unwrap(), std::fs::read(b.join("x.jpg")).unwrap()), (b"new".to_vec(), b"old".to_vec()));
+        assert!(!a.join("x.jpg").exists());
+        assert!(carry(&a.join("none.jpg"), &b).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn items(n: usize, days: u64) -> Vec<Item> {
         let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_760_000_000);

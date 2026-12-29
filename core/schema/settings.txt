@@ -112,12 +112,15 @@ anim.blur_quality | slide(4,24,1,) | 10 | Quality of the blur | Jakość rozmyci
 keys.size | slide(0.8,1.3,0.05,×) | 1 | Size of the keys | Rozmiar klawiszy | | | a
 keys.gap | switch | true | Room for the gesture handle | Miejsce na belkę gestów | Off: the keys reach the edge of the screen | Wyłączone: klawisze sięgają krawędzi ekranu | a
 keys.digits | switch | false | Row of digits | Rząd cyfr | Always over the letters | Zawsze nad literami | a
-keys.tools | switch | false | Quick things | Szybkie narzędzia | Copied texts, select, cut, copy, paste, undo and arrows; hold a copied text to have it forgotten | Schowek, zaznaczanie, wycinanie, kopiowanie, wklejanie, cofanie i strzałki; przytrzymaj skopiowany tekst, żeby go zapomnieć | a
+keys.tools | switch | false | Quick things | Szybkie narzędzia | Copied texts, voice, select, cut, copy, paste and more over the keys. Hold one of them to choose and arrange what stands there | Schowek, mikrofon, zaznaczanie, kopiowanie, wklejanie i inne nad klawiszami. Przytrzymaj jedno z nich, żeby wybrać i ułożyć, co tam jest | a
+keys.base | switch | false | Row under the keys | Pasek pod klawiszami | The globe changes the language (hold it for other keyboards), the microphone types what you say | Globus zmienia język (przytrzymaj, by wybrać inną klawiaturę), mikrofon pisze to, co mówisz | a
 glass.keyboard_opacity | slide(0,1,0.01,%) | 0.25 | Background | Tło | How much of what is behind it is covered | Jak bardzo zakrywa to, co jest za nią | a
 # Suggestions | Podpowiedzi
-keys.words | switch | true | Words | Słowa | A row over the keys, Polish and English | Pasek nad klawiszami, polskie i angielskie | a
+keys.words | switch | true | Words | Słowa | A row over the keys, in the phone's languages and English | Pasek nad klawiszami, w językach telefonu i po angielsku | a
 keys.emoji | switch | true | Emoji you use most | Najczęstsze emotki | A row over the keys | Pasek nad klawiszami | a
 keys.learn | switch | true | Learn my words | Ucz się moich słów | They stay on the phone; off: it forgets them | Zostają w telefonie; wyłączone: zapomina je | a
+keys.fix | switch | false | Autocorrection | Autokorekta | Space puts a mistyped word right; Backspace straight after brings yours back | Spacja poprawia błędnie wpisane słowo; Backspace zaraz po niej przywraca twoje | a
+keys.aim | switch | false | Guess the key you meant | Przewiduj, w który klawisz celujesz | A touch between two letters goes to the one that fits the word | Dotknięcie między literami trafia w tę, która pasuje do słowa | a
 keys.clip | switch | true | Copied text and codes | Skopiowany tekst i kody | Offered for a few minutes, also with words turned off | Podsuwa je przez kilka minut, także przy wyłączonych słowach | u a
 
 = bar | signal_cellular_alt | Status bar | Pasek stanu | Clock, icons, battery | Zegar, ikony, bateria
@@ -128,7 +131,8 @@ bar.seconds | switch | false | Seconds | Sekundy | Costs a little battery | Zuż
 # Icons | Ikony
 bar.notif_mark | pick(dot:Dot:Kropka,icons:App icons:Ikony aplikacji,off:Hidden:Ukryte) | dot | Notifications by the clock | Powiadomienia przy zegarze | | | u
 bar.notif | slide(1,8,1,) | 4 | Most icons | Najwięcej ikon | With app icons chosen above | Gdy wyżej wybrano ikony aplikacji | u
-bar.live | switch | true | What goes on now | Co się teraz dzieje | The song, a download, a timer or the charger in the middle of the bar; tap it to see more. Not with the clock in the middle | Piosenka, pobieranie, minutnik albo ładowarka na środku paska; dotknij, by zobaczyć więcej. Nie przy zegarze na środku | u
+bar.live | switch | true | What goes on now | Co się teraz dzieje | The song, a download, a timer or the charger in the status bar; tap it to see more | Piosenka, pobieranie, minutnik albo ładowarka na pasku stanu; dotknij, żeby zobaczyć więcej | u
+bar.live_at | pick(clock:By the clock:Przy zegarze,center:Middle:Środek) | clock | Its place | Jego miejsce | In the middle most phones have a camera | Na środku większość telefonów ma aparat | u
 bar.net_type | pick(small:Small on the signal:Małe przy zasięgu,beside:Beside the signal:Obok zasięgu,off:Hidden:Ukryte) | small | 5G, LTE | 5G, LTE | | | u
 bar.icon_look | pick(plain:Android's:Z Androida,dots:Dots:Kropki,pixels:Pixels:Piksele,stripes:Stripes:Paski) | plain | Look of the icons | Wygląd ikon | | | u
 bar.battery | pick(icon:Icon:Ikona,percent:Percent in the icon:Procent w ikonie,text:Percent only:Sam procent,hidden:Hidden:Ukryta) | percent | Battery | Bateria | | | d u
@@ -141,7 +145,7 @@ grid.on | switch | false | Pixel grid | Siatka pikseli | Some pixels go dark and
 grid.share | pick(25:A quarter:Ćwierć,50:Half:Połowa,75:Three quarters:Trzy czwarte) | 50 | How many go dark | Ile gaśnie | | | u
 grid.move | pick(0:Never:Nigdy,1:Every minute:Co minutę,5:Every 5 min:Co 5 min,15:Every 15 min:Co 15 min) | 1 | The grid moves | Siatka się przesuwa | So that all pixels rest the same | Żeby wszystkie piksele odpoczywały tak samo | u
 
-= handle | gesture | Gestures | Gesty | Handle, shaking, three fingers | Belka, potrząsanie, trzy palce
+= handle | gesture | Gestures | Gesty | Handle, shaking, buttons, three fingers | Belka, potrząsanie, przyciski, trzy palce
 # Handle | Belka gestów
 handle.show | switch | true | Show the handle | Pokaż belkę | Off: apps and the keyboard reach the edge of the screen; gestures still work | Wyłączone: aplikacje i klawiatura sięgają krawędzi ekranu, gesty dalej działają | u
 handle.width | slide(20,260,2,dp) | 108 | Width | Szerokość | | | u
@@ -155,9 +159,15 @@ back.icon | pick(plain:Arrowhead:Grot,dots:Dots:Kropki,tail:Arrow:Strzałka,doub
 # Turning the phone | Obracanie telefonu
 turn.over | switch | false | Upside down too | Także do góry nogami | With automatic turning on, the screen follows by 180° as well | Przy włączonym obracaniu ekran obraca się też o 180° | s
 # Actions | Akcje
-gesture.shake | pick(none:Nothing:Nic,torch:Torch:Latarka,camera:Camera:Aparat,mute:Mute:Wycisz,shot:Screenshot:Zrzut ekranu) | none | Shaking twice | Podwójne potrząśnięcie | | | u
+gesture.shake | pick(none:Nothing:Nic,torch:Torch:Latarka,camera:Camera:Aparat,notes:Notes:Notatki,song:Play or pause:Graj lub pauza,mute:Mute:Wycisz,shot:Screenshot:Zrzut ekranu,app:An app:Aplikacja) | none | Shaking twice | Podwójne potrząśnięcie | The torch is the lamp, the Glyph or both, as its tile | Latarka to lampa, Glyph albo oba, tak jak jej kafelek | u
+gesture.shake_dark | switch | false | Shake also in the dark | Potrząsanie także przy wygaszonym ekranie | Takes some battery: the phone keeps listening | Zużywa trochę baterii: telefon cały czas nasłuchuje | u
 gesture.shake_force | slide(1,10,1,) | 5 | Strength of shaking | Siła potrząśnięcia | | | u
 gesture.three | pick(none:Nothing:Nic,shot:Screenshot:Zrzut ekranu,shade:Notifications:Powiadomienia) | shot | Three fingers down | Trzy palce w dół | | | d
+# Buttons | Przyciski
+button.side | pick(phone:As the phone has it:Jak w telefonie,menu:Power menu:Menu zasilania,torch:Torch:Latarka,camera:Camera:Aparat,notes:Notes:Notatki,song:Play or pause:Graj lub pauza,mute:Mute:Wycisz,shot:Screenshot:Zrzut ekranu,app:An app:Aplikacja,none:Nothing:Nic) | phone | Hold the side button | Przytrzymanie bocznego przycisku | Side button and volume up still open the power menu | Boczny przycisk z głośniej nadal otwiera menu zasilania | s
+button.side_dark | pick(phone:As the phone has it:Jak w telefonie,torch:Torch:Latarka,camera:Camera:Aparat,notes:Notes:Notatki,song:Play or pause:Graj lub pauza,mute:Mute:Wycisz,shot:Screenshot:Zrzut ekranu,app:An app:Aplikacja,none:Nothing:Nic) | phone | Hold it with the screen off | Przytrzymanie przy wygaszonym ekranie | The torch, sound and music leave the screen dark | Po latarce, dźwięku i muzyce ekran znów gaśnie | s
+button.app | apps | | The app to open | Aplikacja do otwierania | For "An app" above; the first one counts | Dla opcji „Aplikacja” powyżej; liczy się pierwsza | u
+button.songs | switch | false | Hold volume to change songs | Głośność zmienia piosenki | With the screen off, while music plays: hold up for the next one, down for the last one | Przy wygaszonym ekranie, gdy gra muzyka: przytrzymaj głośniej, by włączyć następną, ciszej: poprzednią | s
 
 = qs | tune | Quick settings | Szybkie ustawienia | Panel, tiles, volume | Panel, kafelki, głośność
 qs.style | pick(leafy:Leafy with notifications:Leafy z powiadomieniami,split:Leafy and notifications apart:Leafy i osobno powiadomienia,android:Android's own:Panel Androida) | leafy | Panel | Panel | Apart: pull at the right for the tiles, at the left for notifications | Osobno: pociągnij z prawej po kafelki, z lewej po powiadomienia | u
@@ -175,10 +185,12 @@ power.style | pick(leafy:Leafy:Leafy,android:Android's own:Menu Androida) | leaf
 
 = lock | lock | Lock screen and PIN | Ekran blokady i PIN | Scrambled PIN, emergency PINs, restart | Mieszany PIN, PIN-y awaryjne, restart
 lock.scramble | switch | false | Scramble the PIN pad | Mieszaj cyfry PIN-u | The digits change places every time | Cyfry za każdym razem są w innych miejscach | u
+lock.auto_pin | switch | false | Without enter | Bez entera | The PIN is accepted with its last digit, on the lock screen and in questions about it. Works after you type it once more; whoever watches learns how long it is | PIN zatwierdza się po ostatniej cyfrze, na ekranie blokady i w pytaniach o niego. Zadziała po jednym wpisaniu; patrzący pozna jego długość | u s
 lock.bar | switch | true | Status bar | Pasek stanu | | | u
 lock.charge_info | switch | true | More about charging | Więcej o ładowaniu | Watts, degrees and volts under the percents, also on the always-on display | Waty, stopnie i wolty pod procentami, także na ekranie zawsze włączonym | u
 # Under the clock | Pod zegarem
 lock.media | pick(leafy:Leafy:Leafy,thin:Thin:Cienki,phone:Android's own:Odtwarzacz Androida,hidden:Hidden:Ukryty) | leafy | Music player | Odtwarzacz muzyki | | | u
+lock.live | switch | false | What goes on now | Co się teraz dzieje | The pill from the status bar, larger, above the padlock. The player above can be hidden then | Pigułka z paska stanu, trochę większa, nad kłódką. Odtwarzacz powyżej można wtedy ukryć | u
 lock.w_weather | switch | false | Weather | Pogoda | Of the place chosen in Leafy's weather | Z miejsca wybranego w pogodzie Leafy | u
 lock.w_battery | switch | false | Battery | Bateria | | | u
 lock.w_alarm | switch | false | Next alarm | Najbliższy budzik | | | u
@@ -209,7 +221,9 @@ lock.blue_off | pick(0:Never:Nigdy,5:After 5 min:Po 5 min,15:After 15 min:Po 15 
 secret.finger | do | | PIN after the fingerprint | PIN po odcisku palca | The finger alone does not open the phone: this short PIN follows it. The ordinary PIN or password still works by itself | Sam palec nie odblokuje telefonu: po nim wpisujesz ten krótki PIN. Zwykły PIN lub hasło nadal działa samo | u
 # Emergency | Awaryjnie
 lock.auto_restart | pick(0:Never:Nigdy,3:3 h:3 h,4:4 h:4 h,6:6 h:6 h,8:8 h:8 h,12:12 h:12 h,18:18 h:18 h,24:24 h:24 h,72:3 days:3 dni) | 18 | Restart when not unlocked | Restart bez odblokowania | Back to the state before the first unlock, when the data is encrypted | Do stanu sprzed pierwszego odblokowania, gdy dane są zaszyfrowane | d
+lock.no_emergency | switch | false | Hide the emergency button | Ukryj przycisk alarmowy | Careful: while the phone is locked nobody will call 112 with this button, not you with a wet or hurt hand, nor someone who finds you. Your medical information on the lock screen goes with it | Uwaga: przy zablokowanym telefonie nikt nie wezwie tym przyciskiem pomocy, ani ty z mokrą lub zranioną dłonią, ani ktoś, kto cię znajdzie. Razem z nim znika dostęp do twoich danych medycznych | u
 secret.hard | do | | Locking PIN | PIN blokujący | Typed on the lock screen it restarts the phone, and your ordinary PIN stops working until this one is typed again | Wpisany na ekranie blokady restartuje telefon, a zwykły PIN przestaje działać, dopóki nie wpiszesz tego jeszcze raz | s
+secret.other | do | | Another phone | Inny telefon | Typed on the lock screen it opens a space that looks like somebody's ordinary phone, with apps, pictures and accounts of its own. Go in and make it look lived in. Your own PIN typed there, or a restart, leads back. Removing this PIN erases that space | Wpisany na ekranie blokady otwiera przestrzeń, która wygląda jak czyjś zwykły telefon, z własnymi aplikacjami, zdjęciami i kontami. Wejdź tam i urządź ją tak, by wyglądała na używaną. Wraca się, wpisując tam swój PIN albo restartując telefon. Usunięcie tego PIN-u kasuje tę przestrzeń | s
 secret.duress | do | | Duress PIN | PIN pod przymusem | Typed on the lock screen it ERASES everything | Wpisany na ekranie blokady KASUJE wszystko | s
 
 = home | home | Home screen | Ekran główny | Icons, grid, dock, drawer | Ikony, siatka, dok, szuflada
@@ -219,6 +233,7 @@ home.icons | pick(tinted:In the theme's colours:W kolorach motywu,colour:Their o
 home.shape | pick(circle:Circle:Koło,squircle:Squircle:Superelipsa,rounded:Rounded:Zaokrąglony,square:Square:Kwadrat,leaf:Leaf:Liść,drop:Drop:Kropla,flower:Flower:Kwiatek,clover:Clover:Koniczyna,sun:Sun:Słońce,burst:Star:Gwiazda,hexagon:Hexagon:Sześciokąt,heart:Heart:Serce) | circle | Shape of icons | Kształt ikon | | | a
 home.icon_color | pick(accent:Accent:Akcent,secondary:Second:Drugi,tertiary:Third:Trzeci,container:Light accent:Jasny akcent,container2:Light second:Jasny drugi,container3:Light third:Jasny trzeci,text:Text:Tekst,surface:Background:Tło,inverse:Opposite:Odwrotny) | accent | Colour of the sign | Kolor znaku | | | h
 home.plate_color | pick(accent:Accent:Akcent,secondary:Second:Drugi,tertiary:Third:Trzeci,container:Light accent:Jasny akcent,container2:Light second:Jasny drugi,container3:Light third:Jasny trzeci,text:Text:Tekst,surface:Background:Tło,inverse:Opposite:Odwrotny) | container | Colour behind it | Kolor tła ikony | | | h
+home.plate_seen | slide(0,1,0.05,%) | 1 | How solid it is | Krycie tła ikony | 0: only the sign, nothing behind it | 0: sam znak, nic za nim | h
 home.sign | slide(0.6,1.4,0.05,×) | 1 | Size of the sign | Wielkość znaku | | | h
 home.icon | slide(0.6,1.6,0.05,%) | 1 | Size of icons | Rozmiar ikon | | | a
 # Home screen | Ekran główny
@@ -238,7 +253,10 @@ home.drawer_cols | slide(0,8,1,) | 0 | Columns in the drawer | Kolumny w szuflad
 home.drawer_icon | slide(0.6,1.6,0.05,%) | 1 | Icons in the drawer | Ikony w szufladzie | | | a
 home.drawer_fill | slide(0.2,1,0.01,%) | 0.6 | Background of the drawer | Tło szuflady | How much of the wallpaper is covered | Jak bardzo zakrywa tapetę | a
 home.drawer_labels | switch | true | Names in the drawer | Nazwy w szufladzie | | | h a
-home.show_hidden | switch | false | Show hidden apps | Pokazuj ukryte aplikacje | To let them be seen again: hold one in the drawer | Aby przestać ukrywać: przytrzymaj ikonę w szufladzie | a
+# Hidden apps | Ukryte aplikacje
+home.hidden | apps | | Hidden | Ukryte | Not in the drawer, to keep it tidy. You can also hold an app there | Nie ma ich w szufladzie, żeby było czysto. Można też przytrzymać tam aplikację | a
+home.show_hidden | switch | false | Show hidden apps | Pokazuj ukryte aplikacje | | | a
+home.secret | apps | | Hidden behind the lock | Ukryte za blokadą | Gone from the home screen, the drawer, search and recent apps. Spread two fingers on the home screen and confirm it is you to see them | Znikają z ekranu głównego, szuflady, wyszukiwania i ostatnich aplikacji. Żeby je zobaczyć, rozsuń dwa palce na ekranie głównym i potwierdź, że to ty | s h
 
 = net | shield | Network and blocking | Sieć i blokowanie | Adverts, tracking, private DNS | Reklamy, śledzenie, prywatny DNS
 block.on | switch | false | Block adverts and trackers | Blokuj reklamy i śledzenie | Lists are fetched once a week | Listy są pobierane raz w tygodniu | d
@@ -321,6 +339,7 @@ sound.overlap | slide(0,12,1,s) | 0 | Songs overlap | Utwory zachodzą na siebie
 # Volume | Głośność
 sound.apps | switch | true | Volume of each app | Głośność każdej aplikacji | Unfold the volume panel while something plays | Rozwiń panel głośności, gdy coś gra | u
 sound.together | switch | false | Let apps play together | Pozwól grać razem | Music goes on when a game or a camera starts; a call still pauses it | Muzyka gra dalej po wejściu do gry lub aparatu; rozmowa nadal ją zatrzymuje | s
+sound.both | switch | false | Also two players at once | Także dwa odtwarzacze naraz | With the one above: a song or a film does not pause the other | Razem z powyższym: piosenka ani film nie zatrzymuje innej muzyki | s
 sound.steps | slide(15,60,5,) | 25 | Steps of media volume | Stopnie głośności multimediów | | | d l
 
 = auto | account_tree | Automations | Automatyzacje | When something happens, do this and that | Gdy coś się stanie, zrób to i tamto
@@ -331,10 +350,26 @@ apps.all | do | | All apps | Wszystkie aplikacje | What each may do and what it 
 apps.page | pick(leafy:Leafy:Leafy,android:Android's own:Strona Androida) | leafy | About an app | Informacje o aplikacji | | | s
 # Privacy | Prywatność
 net.blocked | apps | | Without internet | Bez internetu | | | d
+net.new_off | switch | false | New apps start without internet | Nowe aplikacje bez internetu | Until you take them off the list above, or in the app's info | Dopóki nie zdejmiesz ich z listy powyżej lub w informacjach o aplikacji | s
 fake.contacts | apps | | Empty contacts | Puste kontakty | They see no contacts and no calls, even with the permission | Nie widzą kontaktów ani połączeń, nawet z uprawnieniem | s
 fake.files | apps | | Own empty storage | Własna pusta pamięć | Instead of your files they see a folder of their own | Zamiast twoich plików widzą własny folder | d
 fake.senses | apps | | Without sensors | Bez czujników | Movement, compass, light: these apps get nothing from them | Ruch, kompas, światło: te aplikacje nic z nich nie dostają | d
+apps.lock | apps | | Locked apps | Zablokowane aplikacje | They open to your finger, face or the phone's PIN, and recent apps do not show what is in them. Settings lock with them. Their notifications still come | Otwiera je palec, twarz albo PIN telefonu, a ostatnie aplikacje nie pokazują ich treści. Ustawienia blokują się razem z nimi. Powiadomienia nadal przychodzą | s
+apps.lock_for | pick(off:Until the screen goes dark:Do wygaszenia ekranu,minute:A minute after I leave:Minutę po wyjściu,now:Until I leave:Do wyjścia z aplikacji) | off | Stay open | Zostają otwarte | | | s
+apps.apart | switch | true | Isolate apps from each other | Odizoluj aplikacje od siebie | An app you installed does not learn which others you have. Opening, sharing and links work as before | Zainstalowana aplikacja nie dowie się, jakie masz inne. Otwieranie, udostępnianie i linki działają jak dotąd | s
+apps.apart_not | apps | | These see the others | Te widzą pozostałe | For backups, automation or another store; the home screen always sees all | Dla kopii zapasowych, automatyzacji lub innego sklepu; ekran główny zawsze widzi wszystkie | s
 apps.clip | pick(phone:As the phone has it:Jak w telefonie,1:After a minute:Po minucie,5:After 5 min:Po 5 min,15:After 15 min:Po 15 min) | phone | Forget copied text | Zapominaj skopiowany tekst | Android itself does it after an hour | Android sam robi to po godzinie | d
+apps.veil | apps | | Private notifications | Prywatne powiadomienia | They say only which app they are from, also while the phone is unlocked. Tap one and confirm it is you to read it | Mówią tylko, z której są aplikacji, także przy odblokowanym telefonie. Dotknij i potwierdź, że to ty, aby przeczytać | u
+apps.veil_for | slide(3,60,1,s) | 8 | Covered again after | Zakryj ponownie po | | | u
+fake.clip | apps | | Cannot read what I copy | Nie czytają schowka | You still paste into them from the row above Leafy's keyboard | Nadal wkleisz do nich tekst z paska nad klawiaturą Leafy | s
+look.share_clean | switch | true | Share pictures without the place | Udostępniaj zdjęcia bez miejsca | Leafy's gallery sends a copy that does not tell where it was taken; the picture itself keeps it | Galeria Leafy wysyła kopię, która nie zdradza, gdzie powstało zdjęcie; samo zdjęcie je zachowuje | a
+# What apps are told | Co słyszą aplikacje
+fake.adb | apps | | ADB is off | ADB jest wyłączone | USB debugging works, these apps hear that it is off | Debugowanie USB działa, a te aplikacje słyszą, że jest wyłączone | s
+fake.dev | apps | | Developer options are off | Opcje programisty są wyłączone | | | s
+fake.adb_wifi | apps | | Wireless debugging is off | Debugowanie bezprzewodowe jest wyłączone | | | s
+fake.verifier | apps | | Installs are verified | Instalacje są weryfikowane | As if Play Protect checked every app | Jakby Play Protect sprawdzał każdą aplikację | s
+fake.verifier_usb | apps | | Installs over USB are verified | Instalacje przez USB są weryfikowane | | | s
+fake.access | apps | | No accessibility services | Brak usług ułatwień dostępu | The services work; an app still sees its own | Usługi działają, a aplikacja nadal widzi własne | s
 # Installing | Instalowanie
 apps.old | switch | true | Install apps for old Android | Instaluj aplikacje na stary Android | | | d
 apps.shots | switch | false | Screenshots everywhere | Zrzuty ekranu wszędzie | Also where the app forbids it | Także tam, gdzie aplikacja zabrania | s
@@ -343,7 +378,10 @@ apps.play | switch | true | Say Google Play is here | Mów, że jest Google Play
 apps.play_not | apps | org.thoughtcrime.securesms,im.molly.app | Tell these the truth | Tym mów prawdę | Those that manage better by themselves without Google, as Signal | Te, które bez Google radzą sobie lepiej same, jak Signal | s
 apps.dark | apps | | Force the dark theme | Wymuś ciemny motyw | For apps without one of their own, while the phone is dark; works when they are opened anew | Dla aplikacji, które nie mają własnego, gdy telefon jest ciemny; działa po ponownym otwarciu | s
 apps.glass | apps | | On Leafy's glass | Na szkle Leafy | Their grounds let the wallpaper through and their colour becomes the system's. Leafy enters these apps: not for a bank | Ich tła przepuszczają tapetę, a ich kolor staje się kolorem systemu. Leafy wchodzi do tych aplikacji: nie dla banku | s d
+apps.font | apps | | The phone's font | Czcionka telefonu | In place of the app's own letters. Leafy enters these apps: not for a bank. Not in games and apps that draw letters themselves | Zamiast liter aplikacji. Leafy wchodzi do tych aplikacji: nie dla banku. Nie działa w grach i aplikacjach, które same rysują litery | d
 apps.full | switch | false | No black bars | Bez czarnych pasków | Every app fills the whole screen | Każda aplikacja wypełnia cały ekran | s
+apps.full_for | apps | | Only these without bars | Bez pasków tylko te | They fill the whole screen when opened anew | Wypełnią cały ekran po ponownym otwarciu | s
+apps.virus | switch | true | Warn about viruses | Ostrzegaj przed wirusami | After every install the app is looked over for what thieves of codes and money have in common. It happens in the phone and is no antivirus: it can miss one or suspect a good app | Po każdej instalacji sprawdza, czy aplikacja nie jest zbudowana jak te, które kradną kody i pieniądze. Dzieje się to w telefonie i nie jest antywirusem: może coś przeoczyć albo podejrzewać dobrą aplikację | s
 apps.google | switch | false | Allow Google apps | Zezwalaj na aplikacje Google | Off: Google's own apps are switched off; microG and Morphe stay | Wyłączone: aplikacje Google są wyłączane; microG i Morphe zostają | d
 apps.webview | pick(phone:The phone's own:Z telefonu,vanadium:Vanadium:Vanadium) | phone | Pages inside apps | Strony w aplikacjach | Vanadium is GrapheneOS's hardened WebView; first get it from Leafy's store | Vanadium to wzmocniony WebView z GrapheneOS; najpierw pobierz go ze sklepu Leafy | s
 apps.replace | switch | true | Leafy's apps instead of the old ones | Aplikacje Leafy zamiast starych | The system's own clock, camera, gallery, music, messages and the like rest while Leafy's are installed | Systemowy zegar, aparat, galeria, muzyka, wiadomości i podobne są uśpione, dopóki działają te od Leafy | d

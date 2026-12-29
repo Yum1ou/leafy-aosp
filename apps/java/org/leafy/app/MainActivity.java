@@ -211,11 +211,74 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     /** A file came or went: the other apps should see it. */
     void fresh(String path) { android.media.MediaScannerConnection.scanFile(getApplicationContext(), new String[] {path}, null, null); }
 
-    void shareThis(String path) {
+    void shareThis(String path) { new Thread(() -> give(clean(path)), "share").start(); }
+
+    /** A copy that does not tell where the picture was taken or by whose camera, when it would. */
+    private String clean(String path) {
+        if (!path.matches("(?i).*\\.(jpe?g|png|webp|hei[cf]|avif)")) return path;
+        File out = null;
+        try {
+            android.os.Bundle set = getContentResolver().call(Uri.parse("content://org.leafy.settings"), "all", null, null);
+            if (set != null && "false".equals(set.getString("look.share_clean"))) return path;
+            String[] tags = {"GPSLatitude", "GPSLongitude", "GPSLatitudeRef", "GPSLongitudeRef", "GPSAltitude", "GPSAltitudeRef", "GPSTimeStamp", "GPSDateStamp", "GPSProcessingMethod", "GPSAreaInformation",
+                "GPSImgDirection", "GPSImgDirectionRef", "GPSDestLatitude", "GPSDestLongitude", "ImageUniqueID", "UserComment", "Artist", "Xmp"};
+            var was = new android.media.ExifInterface(path);
+            boolean tells = false;
+            for (String t : tags) tells |= was.getAttribute(t) != null;
+            if (!tells) return path;
+            File dir = new File(getCacheDir(), "shared");
+            dir.mkdirs();
+            for (File f : dir.listFiles()) if (f.lastModified() < System.currentTimeMillis() - 3600_000) f.delete();
+            boolean plain = path.matches("(?i).*\\.(jpe?g|png|webp)");
+            String name = new File(path).getName();
+            out = new File(dir, plain ? name : name.substring(0, name.lastIndexOf('.')) + ".jpg");
+            if (plain) {
+                java.nio.file.Files.copy(new File(path).toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                var now = new android.media.ExifInterface(out.getPath());
+                for (String t : tags) now.setAttribute(t, null);
+                now.saveAttributes();
+                if (new android.media.ExifInterface(out.getPath()).getAttribute("GPSLatitude") == null) return out.getPath();
+            }
+            // These cannot be rewritten in place: the picture alone, turned as it should be.
+            android.graphics.Bitmap b = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(new File(path)), (d, i, s) -> d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE));
+            try (var to = new java.io.FileOutputStream(out)) { b.compress(name.matches("(?i).*\\.png") ? android.graphics.Bitmap.CompressFormat.PNG : name.matches("(?i).*\\.webp") ? android.graphics.Bitmap.CompressFormat.WEBP_LOSSY : android.graphics.Bitmap.CompressFormat.JPEG, 95, to); }
+            return out.getPath();
+        } catch (java.io.IOException | RuntimeException e) {
+            android.util.Log.w("leafy", "clean", e);
+            if (out == null) return path;
+            out.delete();
+            boolean pl = java.util.Locale.getDefault().getLanguage().equals("pl");
+            runOnUiThread(() -> android.widget.Toast.makeText(this, pl ? "Uwaga: miejsce zostało w tym zdjęciu" : "Careful: this picture still tells its place", android.widget.Toast.LENGTH_LONG).show());
+            return path;
+        }
+    }
+
+    private void give(String path) {
         Uri u = Shared.of(this, new File(path));
         Intent i = new Intent(Intent.ACTION_SEND).setType(Shared.type(path)).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         i.setClipData(android.content.ClipData.newRawUri("", u));
         runOnUiThread(() -> startActivity(Intent.createChooser(i, null)));
+    }
+
+    /** Before the gallery's locked space. */
+    void vault() {
+        boolean pl = java.util.Locale.getDefault().getLanguage().equals("pl");
+        runOnUiThread(() -> {
+            if (!getSystemService(android.app.KeyguardManager.class).isDeviceSecure()) {
+                android.widget.Toast.makeText(this, pl ? "Najpierw ustaw PIN lub hasło telefonu" : "First set the phone's PIN or password", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle(pl ? "Zablokowana przestrzeń" : "Locked space").setSubtitle(pl ? "Zdjęcia stąd są tylko w Galerii i znikną razem z nią" : "Pictures in it are only in Gallery, and go away with it").setConfirmationRequired(false)
+                .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+                .authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { if (app != 0) Native.tell(app, "over\nvaulted\n"); }
+                });
+        });
+    }
+
+    /** Nothing of it in screenshots and recent apps. */
+    void secret(boolean on) {
+        runOnUiThread(() -> { if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); });
     }
 
     void wallThis(String path) {
@@ -493,6 +556,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             tell();
         }
 
+        /** Somewhere else in the text: nothing is known of what is before, but it is not a new sentence. */
+        private void lost() {
+            tail.setLength(0);
+            tail.append(',');
+        }
+
         private void tell() {
             count++;
             getSystemService(InputMethodManager.class).updateSelection(this, count, count, -1, -1);
@@ -532,7 +601,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             int i = e.getActionIndex();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if (tail.length() > 0) { tail.setLength(0); tell(); }
+                    if (tail.length() > 0) { lost(); tell(); }
                     requestUnbufferedDispatch(e);
                 case MotionEvent.ACTION_POINTER_DOWN:
                     Native.touch(app, e.getPointerId(i), 0, e.getX(i), e.getY(i));
@@ -573,7 +642,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 default -> 0;
             };
             if (sym != 0) {
-                if (sym == 0xff08) typed(1, ""); else { tail.setLength(0); tell(); }
+                if (sym == 0xff08) typed(1, ""); else { lost(); if (sym == 0xff0d) tail.append('\n'); tell(); }
                 Native.key(app, sym, e.isCtrlPressed(), e.isShiftPressed());
                 return true;
             }
@@ -613,7 +682,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                         : id == android.R.id.undo ? 'z' : id == android.R.id.redo ? 'y' : 0;
                     if (c == 0 || app == 0) return false;
                     finishComposingText();
-                    tail.setLength(0);
+                    lost();
                     tell();
                     Native.key(app, c, true, false);
                     return true;

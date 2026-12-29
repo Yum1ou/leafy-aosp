@@ -362,7 +362,7 @@ impl Daemon {
             // Off in Androids built without Google, though all of it is there.
             run("dumpsys", &["deviceidle", if v.on("idle.doze") { "enable" } else { "disable" }]);
         }
-        if changed(&["apps.glass"]) {
+        if changed(&["apps.glass", "apps.font"]) {
             apply::guests(&v, &old, all);
         }
         if changed(&["apps.", "freeze.cached"]) {

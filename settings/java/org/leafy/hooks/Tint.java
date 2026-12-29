@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.Typeface;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -50,6 +51,8 @@ final class Tint {
             return;
         }
         if (b == null) return;
+        if (b.getBoolean("font")) x.part("guest letters", this::letters);
+        if (!b.getBoolean("glass")) return;
         cover = Float.parseFloat(b.getString("cover", "0.72"));
         blur = Math.round(Float.parseFloat(b.getString("blur", "24")) * dp);
         // Darkened by Android too: then what is light here comes out dark.
@@ -63,6 +66,34 @@ final class Tint {
         x.part("guest icons", () -> {
             x.around(PorterDuffColorFilter.class.getConstructor(int.class, PorterDuff.Mode.class), k -> k.proceed(new Object[] {ink((int) k.getArg(0)), k.getArg(1)}));
             x.around(BlendModeColorFilter.class.getConstructor(int.class, BlendMode.class), k -> k.proceed(new Object[] {ink((int) k.getArg(0)), k.getArg(1)}));
+        });
+    }
+
+    private final java.util.Map<Typeface, Typeface> faces = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** The phone's letters in place of the app's own; signs and letters of equal width stay. */
+    private void letters() throws Throwable {
+        x.around(Entry.find(android.graphics.Paint.class, "setTypeface", Typeface.class), k -> {
+            Typeface t = (Typeface) k.getArg(0);
+            if (t == null) return k.proceed();
+            Typeface to = faces.get(t);
+            if (to == null) {
+                faces.put(t, t);
+                android.graphics.Paint p = new android.graphics.Paint();
+                p.setTextSize(100);
+                Typeface same = Typeface.create(Typeface.DEFAULT, Math.max(1, Math.min(1000, t.getWeight())), t.isItalic());
+                float[] w = new float[4], d = new float[4];
+                p.setTypeface(same);
+                p.getTextWidths("iWag", d);
+                faces.put(t, t);
+                p.setTypeface(t);
+                p.getTextWidths("iWag", w);
+                // A font of signs has no letters (then these are the phone's already) or all of one width.
+                to = w[0] < w[1] * 0.8f && w[2] > 1 && !java.util.Arrays.equals(w, d) ? same : t;
+                faces.put(same, same);
+                faces.put(t, to);
+            }
+            return to == t ? k.proceed() : k.proceed(new Object[] {to});
         });
     }
 

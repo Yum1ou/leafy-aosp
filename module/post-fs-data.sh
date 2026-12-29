@@ -24,6 +24,8 @@ elif [ $n -gt 3 ]; then
   exit 0
 fi
 "$MODDIR/bin/leafyd" early
+# There is a second space nobody should hear of.
+[ -s /data/system/leafy-other ] && resetprop -n fw.show_multiuserui 0
 
 # Is a module there and on?
 on() { [ -d "../$1" ] && [ ! -e "../$1/disable" ] && [ ! -e "../$1/remove" ]; }

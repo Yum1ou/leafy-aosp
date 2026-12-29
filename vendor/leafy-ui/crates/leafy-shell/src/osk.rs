@@ -69,6 +69,8 @@ pub enum KeyKind {
     /// A kind of emoji (`emojipad::KINDS`).
     Kind(usize),
     Hide,
+    /// The next language's letters.
+    Tongue,
 }
 
 #[derive(Clone, Debug)]
@@ -105,6 +107,9 @@ struct Press {
     long_done: bool,
     /// Started on the toolbar: a swipe down hides.
     toolbar: bool,
+    /// Where it began, and from where the cursor is dragged.
+    x0: f32,
+    slide: Option<(f32, f32)>,
 }
 
 pub struct Osk {
@@ -117,6 +122,17 @@ pub struct Osk {
     pub strip: f32,
     /// A row of digits over the letters.
     pub digits: bool,
+    /// The languages that are written here, the first one before all; and which one stands on the keys.
+    pub tongues: Vec<String>,
+    pub tongue: usize,
+    /// Where it was before a field that only takes Latin letters.
+    aside: Option<usize>,
+    /// Another keyboard is chosen under the keys: no key for the languages.
+    pub low: bool,
+    /// Which letter is likely to come next, all of them together 1; a touch between keys leans to it.
+    pub lean: Vec<(char, f32)>,
+    /// The cursor's way since it was last asked: signs across, lines down.
+    pub moves: Vec<(i32, i32)>,
     /// Where the upper rows are; for what a clear page shows.
     pub upper: Rect,
     pub open: bool,
@@ -148,6 +164,12 @@ impl Default for Osk {
             cover: 0.25,
             strip: 0.0,
             digits: false,
+            tongues: vec!["en".into()],
+            tongue: 0,
+            aside: None,
+            low: false,
+            lean: Vec::new(),
+            moves: Vec::new(),
             upper: Rect::new(0.0, 0.0, 0.0, 0.0),
             open: false,
             anim: SpringState::at(0.0),
@@ -194,6 +216,23 @@ fn accents_for(c: &str) -> &'static [&'static str] {
     }
 }
 
+/// What a long press on `c` shows: the letters of `lang` first.
+fn under(c: &str, lang: &str) -> Vec<String> {
+    use crate::tongues::{base, of, own};
+    let mut out: Vec<String> = of(lang).under.iter().filter_map(|u| u.split_once(' ')).filter(|(k, _)| *k == c).flat_map(|(_, u)| u.split(' ')).map(str::to_string).collect();
+    let letter = c.chars().next().filter(|l| c.len() == 1 && l.is_ascii_lowercase());
+    if let Some(l) = letter {
+        out.extend(own(lang).chars().filter(|a| base(*a) == l).map(String::from));
+    }
+    let here = of(lang).rows;
+    for a in accents_for(c) {
+        if !out.iter().any(|o| o == a) && !here.iter().any(|r| r.split(' ').any(|k| k == *a)) {
+            out.push(a.to_string());
+        }
+    }
+    out
+}
+
 /// One row: (key, width in units).
 type Row = Vec<(KeyKind, f32)>;
 
@@ -202,6 +241,31 @@ fn chars(s: &str) -> Row {
 }
 
 impl Osk {
+    fn lang(&self) -> &str {
+        self.tongues.get(self.tongue).map_or("en", |t| t)
+    }
+
+    fn letters(&self) -> &'static crate::tongues::Tongue {
+        crate::tongues::of(self.lang())
+    }
+
+    /// Languages to write in; those with the same keys as an earlier one add nothing.
+    pub fn speak(&mut self, langs: &[&str]) {
+        let mut all: Vec<String> = Vec::new();
+        for l in langs {
+            if !all.iter().any(|a| std::ptr::eq(crate::tongues::of(a), crate::tongues::of(l))) {
+                all.push(l.to_string());
+            }
+        }
+        // An address or a password needs the Latin ones.
+        if !all.iter().any(|a| crate::tongues::of(a).latin) {
+            all.push("en".into());
+        }
+        if all != self.tongues {
+            (self.tongues, self.tongue, self.aside) = (all, 0, None);
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -225,6 +289,15 @@ impl Osk {
         self.open = true;
         self.purpose = purpose;
         self.auto_cap = auto_cap && matches!(purpose, Purpose::Text);
+        if fresh {
+            if let Some(was) = self.aside.take() {
+                self.tongue = was;
+            }
+            if matches!(purpose, Purpose::Email | Purpose::Url | Purpose::Password) && !self.letters().latin {
+                self.aside = Some(self.tongue);
+                self.tongue = self.tongues.iter().position(|t| crate::tongues::of(t).latin).unwrap_or(0);
+            }
+        }
         if fresh || matches!(self.page, Page::Emoji | Page::Clear) {
             self.page = match purpose {
                 Purpose::Digits | Purpose::Phone => Page::Numpad,
@@ -243,7 +316,7 @@ impl Osk {
 
     /// The text before the cursor changed: capitalise a new sentence.
     pub fn context(&mut self, before: Option<&str>) {
-        if !self.auto_cap || self.page != Page::Letters || self.shift == Shift::Locked {
+        if !self.auto_cap || !self.letters().cased || self.page != Page::Letters || self.shift == Shift::Locked {
             return;
         }
         let Some(before) = before else { return };
@@ -279,6 +352,16 @@ impl Osk {
         }
     }
 
+    /// How many keys wide the page is.
+    fn units(&self) -> f32 {
+        if self.page != Page::Letters {
+            return 10.0;
+        }
+        let t = self.letters();
+        let n = |i: usize| t.rows[i].split(' ').count() as f32;
+        n(0).max(n(1)).max(n(2) + if t.cased { 2.0 } else { 1.0 }).max(10.0)
+    }
+
     fn rows(&self) -> Vec<Row> {
         use KeyKind::*;
         let comma = match self.purpose {
@@ -286,20 +369,34 @@ impl Osk {
             Purpose::Url => "/",
             _ => ",",
         };
+        let t = self.letters();
+        let count = |i: usize| t.rows[i].split(' ').count() as f32;
+        // How much wider than ten keys the letters are.
+        let wide = self.units() - 10.0;
         let bottom = |page: Page, label_left: Page, a: &str, b: &str| -> Row {
             // Emoji where words are typed.
             if page == Page::Letters && self.purpose == Purpose::Text {
-                return vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (ToPage(Page::Emoji), 1.0), (Space, 4.0), (Char(b.into()), 1.0), (Enter, 1.5)];
+                if self.tongues.len() > 1 && !self.low {
+                    return vec![(ToPage(label_left), 1.4), (Char(a.into()), 0.9), (ToPage(Page::Emoji), 1.0), (Tongue, 1.0), (Space, 3.4 + wide), (Char(b.into()), 0.9), (Enter, 1.4)];
+                }
+                return vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (ToPage(Page::Emoji), 1.0), (Space, 4.0 + wide), (Char(b.into()), 1.0), (Enter, 1.5)];
             }
-            vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (Space, 5.0), (Char(b.into()), 1.0), (Enter, 1.5)]
+            if page == Page::Letters && self.tongues.len() > 1 && !self.low {
+                return vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (Tongue, 1.0), (Space, 4.0 + wide), (Char(b.into()), 1.0), (Enter, 1.5)];
+            }
+            vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (Space, 5.0 + if page == Page::Letters { wide } else { 0.0 }), (Char(b.into()), 1.0), (Enter, 1.5)]
         };
         let mut rows = match self.page {
             Page::Clear => vec![Vec::new(), Vec::new(), Vec::new(), vec![(ToPage(Page::Letters), 1.5), (Space, 7.0), (Backspace, 1.5)]],
             Page::Letters => {
-                let mut r3 = vec![(Shift, 1.5)];
-                r3.extend(chars("z x c v b n m"));
-                r3.push((Backspace, 1.5));
-                vec![chars("q w e r t y u i o p"), chars("a s d f g h j k l"), r3, bottom(Page::Letters, Page::Symbols, comma, ".")]
+                let room = self.units() - count(2);
+                let mut r3 = Vec::new();
+                if t.cased {
+                    r3.push((Shift, (room * 0.5).clamp(1.0, 1.5)));
+                }
+                r3.extend(chars(t.rows[2]));
+                r3.push((Backspace, if t.cased { room * 0.5 } else { room }.clamp(1.0, 1.5)));
+                vec![chars(t.rows[0]), chars(t.rows[1]), r3, bottom(Page::Letters, Page::Symbols, comma, ".")]
             }
             Page::Symbols => {
                 let mut r3 = vec![(ToPage(Page::More), 1.5)];
@@ -362,7 +459,7 @@ impl Osk {
         let gap_x = 6.0 * scale;
         let rows = self.rows();
         let numpad = self.page == Page::Numpad;
-        let units = if numpad { 4.0 } else { 10.0 };
+        let units = if numpad { 4.0 } else { self.units() };
         let max_unit = if numpad { 130.0 } else { 100.0 } * scale;
         let avail = screen.w - 16.0 * scale;
         let content_w = avail.min(units * max_unit + (units - 1.0) * gap_x);
@@ -383,10 +480,10 @@ impl Osk {
                 let w = u * unit + (u - 1.0) * gap_x;
                 let mut more: Vec<String> = Vec::new();
                 if let KeyKind::Char(c) = kind {
-                    if self.page == Page::Letters && ri == 0 && !self.digits {
-                        more.push(lang_digits[ki.min(9)].to_string());
+                    if self.page == Page::Letters && ri == 0 && !self.digits && ki < 10 {
+                        more.push(lang_digits[ki].to_string());
                     }
-                    more.extend(accents_for(c).iter().map(|s| s.to_string()));
+                    more.extend(under(c, self.lang()));
                 }
                 keys.push(Key { kind: kind.clone(), rect: Rect::new(x, y, w, key_h), more });
                 x += w + gap_x;
@@ -430,12 +527,56 @@ impl Osk {
                 best = Some((i, dx));
             }
         }
-        best.filter(|(_, d)| *d < 40.0).map(|(i, _)| i)
+        best.filter(|(_, d)| *d < 40.0).map(|(i, _)| self.meant(i, x, y))
+    }
+
+    /// Near the edge of a letter the likelier neighbour takes the touch; its middle is always its own.
+    fn meant(&self, hit: usize, x: f32, y: f32) -> usize {
+        if self.lean.is_empty() || self.page != Page::Letters {
+            return hit;
+        }
+        let letter = |k: &Key| match &k.kind {
+            KeyKind::Char(c) => c.chars().next().filter(|c| c.is_alphabetic()),
+            _ => None,
+        };
+        // How far from a key's middle, in keys.
+        let off = |k: &Key| ((x - k.rect.x - k.rect.w * 0.5) / k.rect.w, (y - k.rect.y - k.rect.h * 0.5) / k.rect.h);
+        let (dx, dy) = off(&self.keys[hit]);
+        if letter(&self.keys[hit]).is_none() || dx.abs() < 0.3 && dy.abs() < 0.32 {
+            return hit;
+        }
+        let cost = |k: &Key| {
+            let (dx, dy) = off(k);
+            let c = letter(k)?;
+            let p = self.lean.iter().find(|l| l.0 == c).map_or(0.0, |l| l.1);
+            (dx.abs() < 1.0 && dy.abs() < 1.0).then(|| (dx * dx + dy * dy) / 0.18 - (p * 0.9 + 0.004).ln())
+        };
+        self.keys.iter().enumerate().filter_map(|(i, k)| Some((i, cost(k)?))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(hit, |(i, _)| i)
+    }
+
+    /// The cursor is dragged with the space bar.
+    pub fn slides(&self) -> bool {
+        self.presses.iter().any(|p| p.slide.is_some())
+    }
+
+    /// The next language's letters.
+    pub fn next_tongue(&mut self) {
+        self.tongue = (self.tongue + 1) % self.tongues.len().max(1);
+        self.aside = None;
+        self.presses.clear();
+        (self.shift, self.shift_auto) = (Shift::Off, false);
+    }
+
+    /// Turkish has two letters where others have one.
+    fn upper(&self, s: &str) -> String {
+        if matches!(self.lang(), "tr" | "az") { s.replace('i', "İ").to_uppercase() } else if s == "ß" { "ẞ".into() } else { s.to_uppercase() }
     }
 
     fn label(&self, kind: &KeyKind) -> String {
         match kind {
-            KeyKind::Char(c) if self.page == Page::Letters && self.shift != Shift::Off => c.to_uppercase(),
+            KeyKind::Char(c) if self.page == Page::Letters && self.shift != Shift::Off => self.upper(c),
+            KeyKind::Tongue => self.lang().chars().take(2).collect::<String>().to_uppercase(),
+            KeyKind::ToPage(Page::Letters) if !self.letters().latin => self.letters().rows[1].split(' ').take(3).collect(),
             KeyKind::Char(c) => c.clone(),
             KeyKind::ToPage(Page::Letters) => "ABC".into(),
             KeyKind::ToPage(Page::Symbols) => "?123".into(),
@@ -446,7 +587,7 @@ impl Osk {
 
     fn type_text(&mut self, s: String) {
         let upper = self.page == Page::Letters && self.shift != Shift::Off;
-        let text = if upper { s.to_uppercase() } else { s };
+        let text = if upper { self.upper(&s) } else { s };
         self.out.push(Out::Text(text.clone()));
         if self.shift == Shift::Once {
             self.shift = Shift::Off;
@@ -474,12 +615,12 @@ impl Osk {
         let (x, y) = (x, y - dy);
         if self.page == Page::Emoji && self.emoji.press(id, x, y, now) {
             self.presses.retain(|q| q.id != id);
-            self.presses.push(Press { id, key: None, at: now, y0: y, accents: None, repeat_next: None, long_done: true, toolbar: false });
+            self.presses.push(Press { id, key: None, at: now, y0: y, accents: None, repeat_next: None, long_done: true, toolbar: false, x0: x, slide: None });
             return true;
         }
         let toolbar = self.toolbar.contains(x, y);
         let key = if toolbar { None } else { self.key_at(x, y) };
-        let mut p = Press { id, key, at: now, y0: y, accents: None, repeat_next: None, long_done: false, toolbar };
+        let mut p = Press { id, key, at: now, y0: y, accents: None, repeat_next: None, long_done: false, toolbar, x0: x, slide: None };
         if let Some(k) = key {
             if self.keys[k].kind == KeyKind::Backspace {
                 self.out.push(Out::Key(KEY_BACKSPACE));
@@ -508,6 +649,23 @@ impl Osk {
         }
         if p.toolbar {
             return;
+        }
+        // Along the space bar goes the cursor: at once when dragged far, else after a while.
+        if p.key.is_some_and(|k| self.keys[k].kind == KeyKind::Space) && self.page != Page::Numpad {
+            let (across, down) = (self.key_h * 0.2, self.key_h * 0.62);
+            if p.slide.is_none() && ((x - p.x0).abs() > self.key_h * 0.55 || p.long_done) {
+                p.slide = Some((x, y));
+                p.long_done = true;
+            }
+            if let Some((sx, sy)) = p.slide.as_mut() {
+                let step = (((x - *sx) / across) as i32, ((y - *sy) / down) as i32);
+                if step != (0, 0) {
+                    *sx += step.0 as f32 * across;
+                    *sy += step.1 as f32 * down;
+                    self.moves.push(step);
+                }
+                return;
+            }
         }
         // Before the long press the key follows the finger (Gboard).
         if !p.long_done && p.repeat_next.is_none() && key_under != p.key {
@@ -583,6 +741,7 @@ impl Osk {
                 }
             }
             KeyKind::Kind(i) => self.emoji.pick(i),
+            KeyKind::Tongue => self.next_tongue(),
             KeyKind::Hide => self.out.push(Out::Hide),
             KeyKind::Backspace => {}
         }
@@ -630,7 +789,7 @@ impl Osk {
             match &key.kind {
                 KeyKind::Char(c) if !key.more.is_empty() => {
                     let upper = self.page == Page::Letters && self.shift != Shift::Off;
-                    let options: Vec<String> = key.more.iter().map(|s| if upper { s.to_uppercase() } else { s.clone() }).collect();
+                    let options: Vec<String> = key.more.iter().map(|s| if upper { self.upper(s) } else { s.clone() }).collect();
                     let _ = c;
                     if options.len() == 1 {
                         // Only the digit: type it at once.
@@ -646,6 +805,7 @@ impl Osk {
                     self.presses[i].accents = Some(Accents { options, cells, selected: 0 });
                     self.presses[i].long_done = true;
                 }
+                KeyKind::Space if self.page != Page::Numpad => self.presses[i].long_done = true,
                 KeyKind::Shift => {
                     self.shift = Shift::Locked;
                     self.shift_auto = false;
@@ -706,6 +866,8 @@ impl Osk {
         let label_px = (self.key_h * 0.42).clamp(16.0 * scale, 24.0 * scale);
         let small_px = (self.key_h * 0.3).clamp(12.0 * scale, 16.0 * scale);
         let hint_px = 10.0 * scale;
+        // While the cursor is dragged the letters step back.
+        let calm = if self.slides() { 0.3 } else { 1.0 };
         for (i, k) in self.keys.iter().enumerate() {
             let rect = k.rect;
             let pt = self.press_t(i, now);
@@ -721,6 +883,7 @@ impl Osk {
                 KeyKind::Char(_) | KeyKind::Space => (r.on_surface.with_alpha(0.10 + 0.10 * pt), r.on_surface),
                 _ => (r.on_surface.with_alpha(0.18 + 0.10 * pt), r.on_surface),
             };
+            let fg = if calm < 1.0 { fg.with_alpha(calm) } else { fg };
             let bg = if matches!(k.kind, KeyKind::Enter | KeyKind::Shift) && pt > 0.0 { bg.mix(r.on_surface, 0.12 * pt) } else { bg };
             scene.push_solid(rect, radius, bg);
             let center_icon = |scene: &mut Scene, text: &mut TextEngine, cp: char, filled: bool| {
@@ -749,7 +912,7 @@ impl Osk {
                 KeyKind::Space => {}
                 kind => {
                     let s = self.label(kind);
-                    let (font, px) = if matches!(kind, KeyKind::ToPage(_)) { (crate::fonts::MEDIUM, small_px) } else { (crate::fonts::REGULAR, label_px) };
+                    let (font, px) = if matches!(kind, KeyKind::ToPage(_) | KeyKind::Tongue) { (crate::fonts::MEDIUM, small_px) } else { (crate::fonts::REGULAR, label_px) };
                     let w = text.measure(&s, font, px);
                     quads.clear();
                     text.layout(&s, font, px, rect.x + (rect.w - w) * 0.5, rect.y + rect.h * 0.5 + px * 0.36, fg, quads);
@@ -883,6 +1046,43 @@ mod tests {
         o.motion(2, cells[1].x + 3.0, cells[1].y, now);
         o.release(2, cells[1].x + 3.0, cells[1].y, now + Duration::from_millis(600));
         assert_eq!(o.take_out(), vec![Out::Text("á".into())]);
+    }
+
+    #[test]
+    fn a_held_space_moves_the_cursor_and_types_nothing() {
+        let (mut o, now) = osk();
+        let k = o.keys.iter().find(|k| k.kind == KeyKind::Space).unwrap().rect;
+        let (x, y) = (k.x + k.w * 0.5, k.y + k.h * 0.5);
+        o.press(1, x, y, now);
+        o.tick(now + LONG_PRESS + Duration::from_millis(10), 0.016, true);
+        o.motion(1, x, y, now);
+        o.motion(1, x - o.key_h, y, now);
+        assert!(o.slides());
+        o.release(1, x - o.key_h, y, now + Duration::from_millis(600));
+        assert!(o.take_out().is_empty());
+        assert_eq!(o.moves.iter().map(|m| m.0).sum::<i32>(), -5);
+        // A quick tap is still a space.
+        o.press(1, x, y, now);
+        o.motion(1, x + 3.0, y, now);
+        o.release(1, x + 3.0, y, now + Duration::from_millis(60));
+        assert_eq!(o.take_out(), vec![Out::Text(" ".into())]);
+    }
+
+    #[test]
+    fn a_touch_between_keys_leans_to_the_likelier_letter() {
+        let (mut o, now) = osk();
+        o.shift = Shift::Off;
+        let e = o.keys.iter().find(|k| k.kind == ch("e")).unwrap().rect;
+        let mut at = |o: &mut Osk, x: f32| {
+            o.press(1, x, e.y + e.h * 0.5, now);
+            o.release(1, x, e.y + e.h * 0.5, now + Duration::from_millis(60));
+            o.take_out()
+        };
+        o.lean = vec![('r', 0.9), ('e', 0.01)];
+        assert_eq!(at(&mut o, e.right() - 4.0), vec![Out::Text("r".into())]);
+        assert_eq!(at(&mut o, e.x + e.w * 0.5), vec![Out::Text("e".into())], "the middle is its own");
+        o.lean.clear();
+        assert_eq!(at(&mut o, e.right() - 4.0), vec![Out::Text("e".into())]);
     }
 
     #[test]

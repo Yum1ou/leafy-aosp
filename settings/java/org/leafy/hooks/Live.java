@@ -42,11 +42,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
-/** What goes on now, in the middle of the status bar: the song, a download, a
- *  timer, the charger. A tap grows it into a card of the same glass, and it
+/** What goes on now, beside the clock (or in the middle of the bar): the song, a
+ *  download, a timer, the charger. A tap grows it into a card of the same glass, and it
  *  goes back by itself. */
 final class Live {
-    private static final int PLAY = 0xf0035, PAUSE = 0xf0011, NEXT = 0xf0036, PREVIOUS = 0xf0037, NOTE = 0xf0041, CHARGING = 0xf00d2;
+    private static final int PLAY = 0xf0035, PAUSE = 0xf0011, NEXT = 0xf0036, PREVIOUS = 0xf0037, SHUFFLE = 0xf0038, REPEAT = 0xf0039, ONE = 0xf003a, LIKE = 0xf003b, NOTE = 0xf0041, CHARGING = 0xf00d2;
 
     private static final class Thing {
         String key, app, title = "", under = "";
@@ -61,6 +61,7 @@ final class Live {
         /** What can be done with it, two at most. */
         final List<Notification.Action> can = new ArrayList<>();
         MediaController song;
+        int seen = Notification.VISIBILITY_PUBLIC;
     }
 
     private final Entry x;
@@ -69,17 +70,19 @@ final class Live {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Notes notes;
     private final BooleanSupplier covered;
+    private final java.util.function.Supplier<android.view.ViewGroup> bar;
     private final Map<String, Thing> going = new LinkedHashMap<>();
     private final Map<MediaController, MediaController.Callback> heard = new java.util.HashMap<>();
     private final MediaSessionManager sessions;
     private Thing song, power;
     private String coverOf = "";
     private Bitmap cover;
-    private Pill pill;
+    private Pill pill, low;
     private String chosen = "";
     private boolean open, awake = true, plugged;
 
-    Live(Entry x, Context c, Notes notes, BooleanSupplier covered) {
+    Live(Entry x, Context c, Notes notes, BooleanSupplier covered, java.util.function.Supplier<android.view.ViewGroup> bar) {
+        this.bar = bar;
         this.x = x;
         this.c = c;
         this.notes = notes;
@@ -97,6 +100,46 @@ final class Live {
 
     /** The settings, the panel or the app in front changed. */
     void look() { main.post(() -> x.quiet(this::show)); }
+
+    /** The clock comes or goes: beside it, with it. */
+    /** The lock screen, each time it is laid out: the same pill, larger, over the padlock. */
+    void lock(android.view.ViewGroup root, View padlock, float alpha) throws Throwable {
+        if (!Prefs.on("lock.live")) {
+            if (low != null && low.getParent() instanceof android.view.ViewGroup g) g.removeView(low);
+            low = null;
+            return;
+        }
+        int tall = Math.round(200 * low());
+        if (low == null || low.getParent() != root) {
+            if (low != null && low.getParent() instanceof android.view.ViewGroup g) g.removeView(low);
+            low = new Pill(true);
+            low.setId(View.generateViewId());
+            root.addView(low, new android.view.ViewGroup.LayoutParams(-1, tall));
+            look();
+            return;
+        }
+        float under = padlock != null && padlock.getHeight() > 0 && padlock.getVisibility() == View.VISIBLE ? padlock.getTop() + padlock.getTranslationY() : root.getHeight() - 110 * low();
+        float y = under - 10 * low() - tall - low.getTop();
+        if (low.getTranslationY() != y) low.setTranslationY(y);
+        if (low.getAlpha() != alpha) low.setAlpha(alpha);
+    }
+
+    private float low() { return c.getResources().getDisplayMetrics().density; }
+
+    /** What may be told without unlocking. */
+    private boolean told(Thing t) {
+        if (t.song != null || t == power) return true;
+        var r = c.getContentResolver();
+        return t.seen != Notification.VISIBILITY_SECRET && android.provider.Settings.Secure.getInt(r, "lock_screen_show_notifications", 1) == 1;
+    }
+
+    private boolean secret(Thing t) {
+        return t.song == null && t != power && t.seen != Notification.VISIBILITY_PUBLIC && android.provider.Settings.Secure.getInt(c.getContentResolver(), "lock_screen_allow_private_notifications", 1) != 1;
+    }
+
+    void follow() { if (pill != null) x.quiet(pill::place); }
+
+    private static boolean middle() { return Prefs.get("bar.live_at").equals("center"); }
 
     private void told(String what) throws Throwable {
         switch (what) {
@@ -189,6 +232,7 @@ final class Live {
     // Notifications that tell how far something is
 
     void posted(StatusBarNotification s) {
+        if (Veil.covers(s.getPackageName())) return;
         main.post(() -> x.quiet(() -> {
             Notification n = s.getNotification();
             Bundle e = n.extras;
@@ -210,6 +254,7 @@ final class Live {
             t.when = clock ? n.when : 0;
             t.down = e.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN);
             t.open = n.contentIntent;
+            t.seen = n.visibility;
             t.can.clear();
             if (n.actions != null) for (Notification.Action b : n.actions) if (t.can.size() < 2 && b.actionIntent != null && b.title != null && b.getRemoteInputs() == null) t.can.add(b);
             if (t.icon == null && n.getSmallIcon() != null) t.icon = n.getSmallIcon().loadDrawable(c.createPackageContext(t.app, 0));
@@ -246,7 +291,13 @@ final class Live {
         List<Thing> all = all();
         Thing t = null;
         for (Thing i : all) if (t == null || i.key.equals(chosen) && all.get(0) != power) t = i;
-        boolean may = Prefs.on("bar.live") && awake && !Prefs.get("bar.clock").equals("center") && !covered.getAsBoolean() && !c.getSystemService(KeyguardManager.class).isKeyguardLocked()
+        boolean locked = c.getSystemService(KeyguardManager.class).isKeyguardLocked();
+        if (low != null) {
+            Thing k = null;
+            for (Thing i : all) if (told(i) && (k == null || i.key.equals(chosen) && all.get(0) != power)) k = i;
+            if (k == null || !locked || !awake) low.leave(); else low.set(k);
+        }
+        boolean may = Prefs.on("bar.live") && awake && !(middle() && Prefs.get("bar.clock").equals("center")) && !covered.getAsBoolean() && !locked
             && c.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
         // In front of one's eyes already.
         if (t != null && may && !open && t.app.equals(front())) may = false;
@@ -256,7 +307,7 @@ final class Live {
             return;
         }
         if (pill == null) {
-            pill = new Pill();
+            pill = new Pill(false);
             wm.addView(pill, pill.params());
         }
         pill.set(t);
@@ -268,8 +319,10 @@ final class Live {
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Notes.Plate plate = notes.new Plate(this);
         private final RectF at = new RectF(), hold = new RectF();
-        private final RectF[] keys = {new RectF(), new RectF(), new RectF()};
-        private Typeface signs;
+        private final RectF[] keys = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+        /** Shuffle, repeat and the heart: -1 where the player has none, else how it is set. */
+        private int[] extras = {-1, -1, -1};
+        private Typeface signs, lines;
         private Thing t;
         /** How far grown into a card, and how far here at all: springs. */
         private float grown, speed, here, hereSpeed;
@@ -278,9 +331,18 @@ final class Live {
         private float x0, y0;
         private int press = -1;
 
-        Pill() {
+        /** On the lock screen, a part of it. */
+        private final boolean low;
+
+        Pill(boolean low) {
             super(c);
-            try { signs = Typeface.createFromAsset(c.createPackageContext("org.leafy.settings", 0).getAssets(), "signs.ttf"); } catch (Exception e) { android.util.Log.w(Entry.TAG, "no signs", e); }
+            this.low = low;
+            if (low) setVisibility(INVISIBLE);
+            try {
+                var from = c.createPackageContext("org.leafy.settings", 0).getAssets();
+                signs = Typeface.createFromAsset(from, "signs.ttf");
+                lines = Typeface.createFromAsset(from, "lines.ttf");
+            } catch (Exception e) { android.util.Log.w(Entry.TAG, "no signs", e); }
         }
 
         private int bar() {
@@ -288,7 +350,7 @@ final class Live {
             return id == 0 ? Math.round(28 * dp) : getResources().getDimensionPixelSize(id);
         }
 
-        private float small() { return Math.min(bar() - 4 * dp, 28 * dp); }
+        private float small() { return low ? 46 * dp : Math.min(bar() - 4 * dp, 28 * dp); }
 
         /** Room the camera takes when it is in the middle. */
         private float hole() {
@@ -299,14 +361,85 @@ final class Live {
             return !r.isEmpty() && Math.abs(r.centerX() - i.getBounds().width() / 2) < 20 * dp ? r.width() : 0;
         }
 
-        private float narrow() { return Math.max(96 * dp, hole() + 84 * dp); }
+        /** Room in the bar itself, so that Android's own signs make way. */
+        private android.widget.Space room;
+        private View clock;
+        private float wide;
+
+        private String words() {
+            if (t == null) return "";
+            float part = part(t);
+            return t.when != 0 ? clock(t) : t.song != null ? t.title : part >= 0 ? Math.round(part * 100) + "%" : low && secret(t) ? "" : t.title;
+        }
+
+        /** As wide as its few words, never wider than what the clock and the camera leave. */
+        private float narrow() {
+            if (split()) return hole() + 84 * dp;
+            font(600, 12, 0);
+            if (low) font(600, 15, 0);
+            // Digits do not make it breathe.
+            float w = text.measureText(t != null && t.song == null ? words().replaceAll("[0-9]", "0") : words());
+            if (low) return Math.min(getResources().getDisplayMetrics().widthPixels - 110 * dp, w + small() + 22 * dp);
+            float most = 132 * dp;
+            if (!middle() && room != null && room.getParent() instanceof View row && row.getParent() instanceof View side && side.getParent() instanceof View all && all.getWidth() > 0)
+                most = Math.min(most, all.getWidth() - (clock != null && clock.getParent() == row ? clock.getWidth() : 0) - 26 * dp);
+            return Math.max(small() + 4 * dp, Math.min(most, w + small() + 12 * dp));
+        }
+
+        private boolean split() { return !low && middle() && hole() > 0; }
+
+        /** Where it stands on the screen, small. */
+        private float left() {
+            float screen = getResources().getDisplayMetrics().widthPixels;
+            if (low) return (screen - wide) / 2;
+            if (middle() || room == null || !room.isAttachedToWindow()) return middle() ? (screen - wide) / 2 : 16 * dp;
+            int[] p = new int[2];
+            room.getLocationOnScreen(p);
+            float x = p[0] + 6 * dp;
+            if (clock != null && clock.getParent() == room.getParent() && clock.isAttachedToWindow()) {
+                int[] q = new int[2];
+                clock.getLocationOnScreen(q);
+                // The clock faded away for the large one: into its place.
+                x = Math.max(16 * dp, q[0]) + (x - Math.max(16 * dp, q[0])) * clock.getTransitionAlpha();
+            }
+            return x;
+        }
+
+        /** The room in the bar and the window over it. */
+        void place() {
+            wide = narrow();
+            if (low) { invalidate(); return; }
+            android.view.ViewGroup b = bar.get();
+            if (b != null && !middle()) {
+                android.view.ViewGroup row = b.findViewById(SystemUi.id(b, "status_bar_start_side_except_heads_up"));
+                clock = b.findViewById(SystemUi.id(b, "clock"));
+                if (row != null) {
+                    if (room == null) room = new android.widget.Space(b.getContext());
+                    int at = clock != null && clock.getParent() == row ? row.indexOfChild(clock) + 1 : Math.min(1, row.getChildCount());
+                    if (room.getParent() != row || row.indexOfChild(room) != at && row.indexOfChild(room) != at - 1) {
+                        vacate();
+                        row.addView(room, Math.min(at, row.getChildCount()), new android.widget.LinearLayout.LayoutParams(0, -1));
+                    }
+                    int w = Math.round((wide + 12 * dp) * Math.max(0, Math.min(1, here)));
+                    if (room.getLayoutParams().width != w) { room.getLayoutParams().width = w; room.requestLayout(); }
+                }
+            } else vacate();
+            if (big || !isAttachedToWindow()) return;
+            WindowManager.LayoutParams p = (WindowManager.LayoutParams) getLayoutParams();
+            int wx = p.x, ww = p.width;
+            size(p, false);
+            if (p.x != wx || p.width != ww) wm.updateViewLayout(this, p);
+            invalidate();
+        }
+
+        private void vacate() { if (room != null && room.getParent() instanceof android.view.ViewGroup g) g.removeView(room); }
 
         WindowManager.LayoutParams params() {
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, 1, 2017 /* STATUS_BAR_SUB_PANEL */,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                     | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            p.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
             p.setFitInsetsTypes(0);
             p.setTitle("LeafyLive");
             x.quiet(() -> {
@@ -320,29 +453,59 @@ final class Live {
         /** Small, the window takes no more touches than it needs. */
         private void size(WindowManager.LayoutParams p, boolean big) {
             this.big = big;
-            p.width = big ? -1 : Math.round(narrow() + 8 * dp);
+            if (wide == 0) wide = narrow();
+            p.x = big ? 0 : Math.round(left() - 4 * dp);
+            p.width = big ? -1 : Math.round(wide + 8 * dp);
             p.height = big ? Math.round(bar() + 150 * dp) : bar();
         }
 
         private void resize(boolean big) {
-            if (this.big == big || !isAttachedToWindow()) return;
+            if (low || this.big == big || !isAttachedToWindow()) return;
             WindowManager.LayoutParams p = (WindowManager.LayoutParams) getLayoutParams();
             size(p, big);
             wm.updateViewLayout(this, p);
         }
 
+        private static final String[] EXTRAS = {"shuffle", "repeat", "like"};
+
+        private int[] extras(MediaController m) {
+            int[] can = {-1, -1, -1};
+            PlaybackState p = m.getPlaybackState();
+            for (int i = 0; i < 3; i++) {
+                PlaybackState.CustomAction k = org.leafy.app.Shade.extra(p, EXTRAS[i]);
+                if (k != null) can[i] = org.leafy.app.Shade.lit(c, m, k);
+                else if (i == 2 && org.leafy.app.Shade.hearts(m)) {
+                    var r = m.getMetadata() == null ? null : m.getMetadata().getRating(MediaMetadata.METADATA_KEY_USER_RATING);
+                    can[i] = r != null && r.hasHeart() ? 1 : 0;
+                }
+            }
+            return can;
+        }
+
+        private void extra(int i) {
+            PlaybackState.CustomAction k = org.leafy.app.Shade.extra(t.song.getPlaybackState(), EXTRAS[i]);
+            if (k != null) t.song.getTransportControls().sendCustomAction(k, k.getExtras());
+            else if (i == 2) t.song.getTransportControls().setRating(android.media.Rating.newHeartRating(extras[2] <= 0));
+            // Players tell at once or never.
+            main.postDelayed(Live.this::look, 250);
+        }
+
         void set(Thing t) {
             this.t = t;
+            if (t.song != null) x.quiet(() -> extras = extras(t.song));
             // An app over the whole screen: it stays hidden with the bar.
-            going = !wm.getCurrentWindowMetrics().getWindowInsets().isVisible(WindowInsets.Type.statusBars());
+            if (low) setVisibility(VISIBLE);
+            going = !low && !wm.getCurrentWindowMetrics().getWindowInsets().isVisible(WindowInsets.Type.statusBars());
+            place();
             invalidate();
             move();
         }
 
         void leave() {
+            boolean gone = low && going && here == 0;
             going = true;
-            open = false;
-            move();
+            if (this == pill || !awake) open = false;
+            if (!gone) move();
         }
 
         private void move() {
@@ -367,13 +530,16 @@ final class Live {
                 grown = to;
                 here = in;
                 if (!open) resize(false);
+                if (low && going) setVisibility(INVISIBLE);
                 if (going && this == pill && t != null && all().isEmpty() | !awake) {
                     pill = null;
                     plate.hide();
+                    vacate();
                     if (isAttachedToWindow()) wm.removeView(this);
                     return;
                 }
             } else Choreographer.getInstance().postFrameCallback(this);
+            x.quiet(this::place);
             invalidate();
         }
 
@@ -402,23 +568,37 @@ final class Live {
             if (t == null || here < .01f) { plate.hide(); return; }
             boolean night = getResources().getConfiguration().isNightModeActive();
             Context c = getContext();
-            int ink = c.getColor(night ? android.R.color.system_neutral1_50 : android.R.color.system_neutral1_900);
-            int soft = c.getColor(night ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
-            int tint = c.getColor(night ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600);
-            int onTint = c.getColor(night ? android.R.color.system_accent1_800 : android.R.color.system_accent1_0);
-            int second = c.getColor(night ? android.R.color.system_accent2_700 : android.R.color.system_accent2_100);
-            int onSecond = c.getColor(night ? android.R.color.system_accent2_100 : android.R.color.system_accent2_900);
-            float h0 = small(), w0 = narrow(), w1 = getResources().getDisplayMetrics().widthPixels - 24 * dp, h1 = (t.song != null || !t.can.isEmpty() ? 132 : 84) * dp;
-            float w = Math.max(h0, mix(w0, w1)) * (.55f + .45f * here), h = mix(h0, h1), mid = getWidth() / 2f;
-            float top = mix((bar() - h0) / 2, bar() + 2 * dp) - (1 - here) * bar() * .4f;
-            at.set(mid - w / 2, top, mid + w / 2, top + h);
+            Ink colours = Ink.of(c, night, t.song != null ? cover : null);
+            int ink = colours.ink(), soft = colours.soft(), tint = colours.tint(), onTint = colours.onTint(), second = colours.second(), onSecond = colours.onSecond();
+            float h0 = small(), w0 = wide, w1 = getResources().getDisplayMetrics().widthPixels - 24 * dp, h1 = (t.song != null || !t.can.isEmpty() ? 132 : 84) * dp;
+            int[] own = new int[2];
+            getLocationOnScreen(own);
+            float w = mix(w0, w1), h = mix(h0, h1), x0 = mix(left(), 12 * dp) - own[0], mid = x0 + w / 2;
+            // On the lock screen it grows up from the padlock.
+            float top = low ? getHeight() - 4 * dp - h + (1 - here) * 14 * dp : mix((bar() - h0) / 2, bar() + 2 * dp) - (1 - here) * bar() * .4f;
+            at.set(x0, top, x0 + w, top + h);
             cv.save();
             int layer = here < 1 ? cv.saveLayerAlpha(null, Math.round(255 * Math.min(1, here))) : -1;
-            plate.draw(cv, at, mix(h0 / 2, Prefs.number("shape.radius", 28) * dp), night);
+            float corner = mix(h0 * .34f, Prefs.number("shape.radius", 28) * dp), chip = 1 - Math.min(1, grown * 2);
+            plate.draw(cv, at, corner, colours.plate());
+            float done = part(t);
+            if (chip > 0) {
+                // Small, it is a pill in the wallpaper's colour that fills up as a download or a timer goes on.
+                paint.setColor(fade(second, .8f * chip));
+                cv.drawRoundRect(at, corner, corner, paint);
+                if (done > 0 && t.song == null && !split()) {
+                    cv.save();
+                    cv.clipRect(at.left, at.top, at.left + at.width() * done, at.bottom);
+                    paint.setColor(fade(tint, .38f * chip));
+                    cv.drawRoundRect(at, corner, corner, paint);
+                    cv.restore();
+                }
+            }
             // The picture goes from the pill into the card.
-            float d = mix(h0 - 8 * dp, 48 * dp), px = at.left + mix(4 * dp, 16 * dp), py = at.top + mix(4 * dp, 16 * dp);
+            float edge = low ? 6 * dp : 4 * dp;
+            float d = mix(h0 - 2 * edge, 48 * dp), px = at.left + mix(edge, 16 * dp), py = at.top + mix(edge, 16 * dp);
             RectF art = new RectF(px, py, px + d, py + d);
-            float round = mix(d / 2, 13 * dp), part = part(t);
+            float round = mix(Math.max(3 * dp, h0 * .34f - edge + dp), 13 * dp), part = part(t);
             if (t.song != null && cover != null) {
                 BitmapShader sh = new BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 Matrix m = new Matrix();
@@ -439,12 +619,13 @@ final class Live {
             float small = 1 - Math.min(1, grown * 2.5f), large = Math.max(0, grown * 2 - 1);
             if (small > 0) {
                 float right = at.right - 4 * dp, cy = at.centerY(), r = (h0 - 8 * dp) / 2;
-                if (t.when != 0 || t.song == null) {
-                    font(650, 12, fade(ink, small));
-                    text.setTextAlign(Paint.Align.RIGHT);
-                    String s = t.when != 0 ? clock(t) : Math.round(part * 100) + "%";
+                if (t.song == null || !split()) {
+                    font(600, low ? 15 : 12, fade(onSecond, small));
+                    text.setTextAlign(split() ? Paint.Align.RIGHT : Paint.Align.LEFT);
+                    float free = split() ? 40 * dp : w0 - h0 - (low ? 14 : 6) * dp;
+                    String s = TextUtils.ellipsize(words(), text, free + 1, TextUtils.TruncateAt.END).toString();
                     Paint.FontMetrics m = text.getFontMetrics();
-                    cv.drawText(s, right - 5 * dp, cy - (m.ascent + m.descent) / 2, text);
+                    cv.drawText(s, split() ? right - 5 * dp : at.left + h0 + (low ? 3 : 1) * dp, cy - (m.ascent + m.descent) / 2, text);
                 } else {
                     // How far the song is, as a ring.
                     hold.set(right - 2 * r + 2 * dp, cy - r + 2 * dp, right - 2 * dp, cy + r - 2 * dp);
@@ -467,10 +648,11 @@ final class Live {
                     cv.drawText(right, stop - rw, at.top + 46 * dp, text);
                     stop -= rw + 12 * dp;
                 }
+                if (t.song != null && extras[2] >= 0) stop -= 40 * dp;
                 font(650, 15.5f, fade(ink, large));
-                cv.drawText(TextUtils.ellipsize(t.title, text, Math.max(0, stop - from), TextUtils.TruncateAt.END).toString(), from, at.top + (t.under.isEmpty() ? 46 : 36) * dp, text);
+                cv.drawText(TextUtils.ellipsize(low && secret(t) ? "" : t.title, text, Math.max(0, stop - from), TextUtils.TruncateAt.END).toString(), from, at.top + (t.under.isEmpty() ? 46 : 36) * dp, text);
                 font(450, 13, fade(soft, large));
-                cv.drawText(TextUtils.ellipsize(t.under, text, Math.max(0, stop - from), TextUtils.TruncateAt.END).toString(), from, at.top + 55 * dp, text);
+                cv.drawText(TextUtils.ellipsize(low && secret(t) ? "" : t.under, text, Math.max(0, stop - from), TextUtils.TruncateAt.END).toString(), from, at.top + 55 * dp, text);
                 if (part >= 0) {
                     float y = t.song != null ? at.top + 120 * dp : t.can.isEmpty() ? at.bottom - 9 * dp : at.top + 70 * dp, l = at.left + 18 * dp, r = at.right - 18 * dp;
                     paint.setColor(fade(second, large));
@@ -496,9 +678,26 @@ final class Live {
                         float kw = (i == 1 ? 64 : 44) * dp, kx = mid + (i - 1) * 64 * dp;
                         keys[i].set(kx - kw / 2, y - 19 * dp, kx + kw / 2, y + 19 * dp);
                         paint.setColor(fade(i == 1 ? tint : second, large));
-                        float corner = press == i ? 9 * dp : i == 1 && plays ? 13 * dp : 19 * dp;
-                        cv.drawRoundRect(keys[i], corner, corner, paint);
+                        float bend = press == i ? 9 * dp : i == 1 && plays ? 13 * dp : 19 * dp;
+                        cv.drawRoundRect(keys[i], bend, bend, paint);
                         sign(cv, s[i], keys[i].centerX(), y, 24 * dp, fade(i == 1 ? onTint : onSecond, large));
+                    }
+                    // Around them, the heart across from the title: as in the player on the lock screen.
+                    for (int i = 0; i < 3; i++) {
+                        RectF k = keys[3 + i];
+                        if (extras[i] < 0) { k.setEmpty(); continue; }
+                        float kx = i == 2 ? at.right - 34 * dp : mid + (i == 0 ? -2 : 2) * 58 * dp, ky = i == 2 ? at.top + 40 * dp : y, half = (i == 2 ? 20 : 18) * dp;
+                        k.set(kx - half, ky - half, kx + half, ky + half);
+                        boolean lit = extras[i] > 0;
+                        if (i < 2) {
+                            float bend = press == 3 + i || lit ? 9 * dp : half;
+                            paint.setColor(fade(lit ? tint : second, large * (lit ? 1 : .55f)));
+                            cv.drawRoundRect(k, bend, bend, paint);
+                        }
+                        Typeface full = signs;
+                        if (i == 2 && !lit) signs = lines;
+                        sign(cv, i == 0 ? SHUFFLE : i == 2 ? LIKE : extras[1] == 2 ? ONE : REPEAT, kx, ky, (i == 2 ? 24 : 20) * dp, fade(i == 2 ? lit ? tint : soft : lit ? onTint : onSecond, large));
+                        signs = full;
                     }
                 }
             }
@@ -526,9 +725,12 @@ final class Live {
                 case MotionEvent.ACTION_DOWN -> {
                     x0 = ex;
                     y0 = ey;
+                    // The rest of its place is the lock screen's.
+                    if (low && !at.contains(ex, ey)) { grow(false); return false; }
+                    if (low) getParent().requestDisallowInterceptTouchEvent(true);
                     if (open && !at.contains(ex, ey)) { grow(false); return true; }
                     press = -1;
-                    if (open && t != null) for (int i = 0; i < (t.song != null ? 3 : t.can.size()); i++) if (keys[i].contains(ex, ey)) press = i;
+                    if (open && t != null) for (int i = 0; i < (t.song != null ? 6 : t.can.size()); i++) if (keys[i].contains(ex, ey)) press = i;
                     main.removeCallbacks(back);
                     invalidate();
                 }
@@ -544,15 +746,17 @@ final class Live {
                     else if (k >= 0 && keys[k].contains(ex, ey)) {
                         performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
                         if (t.song == null) {
-                            if (k < t.can.size()) x.quiet(() -> t.can.get(k).actionIntent.send());
+                            if (k < t.can.size() && !(low && t.can.get(k).isAuthenticationRequired())) x.quiet(() -> t.can.get(k).actionIntent.send());
                             return true;
                         }
+                        if (k > 2) { extra(k - 3); return true; }
                         var c = t.song.getTransportControls();
                         if (k == 0) c.skipToPrevious(); else if (k == 2) c.skipToNext(); else if (plays(t)) c.pause(); else c.play();
                     } else if (at.contains(ex, ey) && Math.hypot(ex - x0, ey - y0) < 12 * dp && t.open != null) {
                         PendingIntent p = t.open;
                         grow(false);
                         x.quiet(() -> p.send(getContext(), 0, null, null, null, null, android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()));
+                        if (low) Strip.unlock();
                     }
                 }
                 case MotionEvent.ACTION_CANCEL -> press = -1;

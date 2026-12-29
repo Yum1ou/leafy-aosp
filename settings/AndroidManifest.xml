@@ -3,6 +3,8 @@
     <permission android:name="org.leafy.permission.INSIDE" android:protectionLevel="signature"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-permission android:name="org.leafy.permission.INSIDE"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -34,6 +36,8 @@
             <meta-data android:name="app" android:value="settings"/>
             <meta-data android:name="page" android:value="sound"/>
         </activity-alias>
+        <!-- Stands before a locked app; the wallpaper behind it, so that nothing of the app shows. -->
+        <activity android:name="org.leafy.settings.Lock" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:taskAffinity="org.leafy.lock" android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar"/>
         <activity android:name="org.leafy.settings.Pick" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <service android:name="org.leafy.settings.Wall" android:exported="true" android:permission="android.permission.BIND_WALLPAPER" android:label="LeafyAOSP">
             <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>

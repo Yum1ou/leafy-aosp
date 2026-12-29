@@ -733,6 +733,7 @@ final class Shop extends Part {
                 return;
             }
             given = f;
+            called = name;
             base = null;
             project = "";
         } catch (Exception e) {
@@ -743,6 +744,8 @@ final class Shop extends Part {
     }
 
     private File base;
+    /** What the opened file was called. */
+    private volatile String called;
 
     /** The main part of a file that may hold many. */
     private File base() throws Exception {
@@ -790,7 +793,7 @@ final class Shop extends Part {
         } catch (PackageManager.NameNotFoundException e) {
             // New here.
         }
-        return row(p.packageName, p.applicationInfo.loadLabel(m), p.versionName, p.getLongVersionCode(), given.length(), p.applicationInfo.targetSdkVersion, perms.toString().trim(), old, code, same).stripTrailing();
+        return row(p.packageName, p.applicationInfo.loadLabel(m), p.versionName, p.getLongVersionCode(), given.length(), p.applicationInfo.targetSdkVersion, perms.toString().trim(), old, code, same, "", "", Virus.look(a, p, base(), called)).stripTrailing();
     }
 
     /** What a module for root says of itself; null when the file is none. */

@@ -27,7 +27,7 @@ import javax.crypto.spec.PBEKeySpec;
 public final class Store extends ContentProvider {
     static final Uri URI = Uri.parse("content://org.leafy.settings");
     /** What any Leafy app and the home screen may know: how things look. */
-    private static final String[] LOOKS = {"color.", "glass.", "shape.", "anim.", "home.", "handle.", "touch.", "keys.", "look.icons", "sound.feel", "sound.overlap", "sound.ears", "sound.buds_card", "bar.burn_in", "wall.", "lock.clock"};
+    private static final String[] LOOKS = {"color.", "glass.", "shape.", "anim.", "home.", "handle.", "touch.", "keys.", "look.icons", "look.share", "sound.feel", "sound.overlap", "sound.ears", "sound.buds_card", "bar.burn_in", "wall.", "lock.clock"};
 
     static Map<String, String> read(Context c, String name) {
         Map<String, String> out = new TreeMap<>();
@@ -80,6 +80,11 @@ public final class Store extends ContentProvider {
             } finally {
                 Binder.restoreCallingIdentity(me);
             }
+        }
+        if (u.getPath() != null && u.getPath().startsWith("/words/") && trust() > 0) {
+            String lang = u.getLastPathSegment();
+            if (!lang.matches(Lists.NAME)) throw new java.io.FileNotFoundException();
+            return android.os.ParcelFileDescriptor.open(Lists.file(getContext(), lang), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         }
         boolean lock = "/ground-lock".equals(u.getPath());
         if (!figure && !still && !lock && !"/ground".equals(u.getPath()) || trust() == 0) throw new java.io.FileNotFoundException();
@@ -204,10 +209,13 @@ public final class Store extends ContentProvider {
             Map<String, String> all = new TreeMap<>(Defaults.ALL);
             all.putAll(read(getContext(), "leafy.conf"));
             String who = getCallingPackage();
-            if (who == null || !java.util.Arrays.asList(all.getOrDefault("apps.glass", "").split("[ ,]+")).contains(who)) return null;
+            java.util.function.Predicate<String> in = k -> who != null && java.util.Arrays.asList(all.getOrDefault(k, "").split("[ ,]+")).contains(who);
+            if (!in.test("apps.glass") && !in.test("apps.font")) return null;
+            out.putBoolean("glass", in.test("apps.glass"));
+            out.putBoolean("font", in.test("apps.font"));
             out.putString("cover", all.get("glass.window_opacity"));
             out.putString("blur", all.get("glass.blur"));
-            out.putBoolean("dark", java.util.Arrays.asList(all.getOrDefault("apps.dark", "").split("[ ,]+")).contains(who));
+            out.putBoolean("dark", in.test("apps.dark"));
             return out;
         }
         if (method.equals("all") && trust > 0) {
@@ -226,6 +234,10 @@ public final class Store extends ContentProvider {
                 if (trust == 3 ? k.startsWith("fake.") : look || trust == 2) out.putString(k, v);
             });
             if (trust == 2 && !read(getContext(), "secrets").getOrDefault("secret.finger", "").isEmpty()) out.putString("secret.finger", "set");
+        } else if (method.equals("words") && trust > 0 && arg != null && arg.matches(Lists.NAME)) {
+            // The keyboard has no network of its own.
+            long id = Binder.clearCallingIdentity();
+            try { out.putBoolean("here", Lists.want(getContext(), arg)); } finally { Binder.restoreCallingIdentity(id); }
         } else if (method.equals("secrets") && Binder.getCallingUid() == Process.SYSTEM_UID) {
             read(getContext(), "secrets").forEach(out::putString);
         } else if (method.equals("output") && trust == 2 && arg != null) {
@@ -236,8 +248,10 @@ public final class Store extends ContentProvider {
             // The home screen's grid is also changed on the home screen.
             String v = extras.getString("value", "");
             boolean grid = (arg.equals("home.cols") || arg.equals("home.rows")) && v.matches("[0-9]{1,2}");
+            // An app hidden by holding it in the drawer.
+            boolean hides = arg.equals("home.hidden") && "org.leafy.home".equals(getCallingPackage()) && v.matches("[A-Za-z0-9_.,]{0,20000}");
             // A tile of the panel.
-            if (!grid && !(trust == 2 && (arg.equals("grid.on") && v.matches("true|false") || arg.matches("saver\\.(dark|dim|aod|wall|blur|anim|slow|sleep|place|scan|nr|data|vibration|wake)") && v.matches("true|false") || arg.equals("grid.share") && v.matches("25|50|75")))) return null;
+            if (!grid && !hides && !(trust == 2 && (arg.equals("net.blocked") && v.matches("[A-Za-z0-9_., ]{0,20000}") || arg.equals("grid.on") && v.matches("true|false") || arg.matches("saver\\.(dark|dim|aod|wall|blur|anim|slow|sleep|place|scan|nr|data|vibration|wake)") && v.matches("true|false") || arg.equals("grid.share") && v.matches("25|50|75")))) return null;
             try {
                 set(getContext(), arg, v);
             } catch (IOException e) {

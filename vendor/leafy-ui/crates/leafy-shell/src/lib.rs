@@ -49,6 +49,7 @@ pub mod music;
 pub mod notify;
 pub mod osd;
 pub mod osk;
+pub mod tongues;
 pub mod pass_shapes;
 pub mod pop;
 pub mod recents;

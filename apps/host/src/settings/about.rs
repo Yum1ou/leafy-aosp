@@ -13,7 +13,9 @@ pub enum AboutHit {
 }
 
 /// The settings that are lists of apps, as switches of this one.
-const LISTS: [(&str, char); 5] = [("net.blocked", g::PUBLIC), ("fake.contacts", g::CONTACTS), ("fake.files", g::FOLDER), ("freeze.apps", g::AC_UNIT), ("root.hide", g::VISIBILITY_OFF)];
+const LOOK: [(&str, char); 4] = [("apps.full_for", g::FIT_SCREEN), ("apps.font", g::TITLE), ("apps.dark", g::DARK_MODE), ("apps.glass", g::BLUR_ON)];
+const TOLD: [(&str, char); 6] = [("fake.adb", g::USB), ("fake.dev", g::CODE), ("fake.adb_wifi", g::WIFI), ("fake.verifier", g::VERIFIED), ("fake.verifier_usb", g::PACKAGE_2), ("fake.access", g::PERSON)];
+const LISTS: [(&str, char); 11] = [("apps.apart_not", g::SHIELD), ("apps.lock", g::LOCK), ("home.hidden", g::VISIBILITY_OFF), ("home.secret", g::PASSWORD), ("apps.veil", g::NOTIFICATIONS), ("net.blocked", g::PUBLIC), ("fake.clip", g::CONTENT_PASTE), ("fake.contacts", g::CONTACTS), ("fake.files", g::FOLDER), ("freeze.apps", g::AC_UNIT), ("root.hide", g::DOMINO_MASK)];
 
 #[derive(Default)]
 pub struct About {
@@ -172,27 +174,12 @@ impl Settings {
         ];
         y = self.facts(ui, say(("What it may do", "Co jej wolno")), std::mem::take(&mut rows), area, y, clip);
         // Every list of the settings as a switch.
-        self.title_of(ui, say(("Leafy's rules", "Zasady Leafy")), area, &mut y, clip);
-        for (i, (key, ch)) in LISTS.into_iter().enumerate() {
-            let Some(s) = leafy_schema::find(key) else { continue };
-            let hint = wrap(ui, say(s.hint), 12.5, area.w - 160.0 * k);
-            let r = Rect::new(area.x, y, area.w, (46.0 + 18.0 * hint.len() as f32).max(62.0) * k);
-            y += r.h + 3.0 * k;
-            if r.bottom() < clip.y || r.y > clip.bottom() {
-                continue;
-            }
-            ui::pane(ui.scene, ui.theme, r, ui::row_corners(i, LISTS.len(), 24.0 * k, 6.0 * k), ui.theme.card());
-            let (tx, mut ty) = (r.x + 60.0 * k, r.y + if hint.is_empty() { r.h * 0.5 } else { 22.0 * k });
-            ui::icon(ui, Rect::new(r.x + 14.0 * k, r.y, 36.0 * k, r.h), ch, 22.0, c.primary);
-            ui::label(ui, about_name(key).unwrap_or(say(s.name)), BOLD, 15.0, tx, ty, c.on_surface, r);
-            for line in &hint {
-                ty += 19.0 * k;
-                ui::label(ui, line, REGULAR, 12.5, tx, ty, c.on_surface_variant, r);
-            }
-            let on = self.v.list(key).any(|v| v == self.about.id);
-            switch(ui, &format!("about:{key}"), Rect::new(r.right() - 68.0 * k, r.y + (r.h - 32.0 * k) * 0.5, 52.0 * k, 32.0 * k), on);
-            self.hits.add_in(r, clip, Hit::About(AboutHit::List(key)));
-        }
+        // What is set for all of them already is not asked of one.
+        let mine = !self.about.is("system") && self.v.on("apps.apart");
+        let lists: Vec<_> = LISTS.into_iter().filter(|l| (mine || l.0 != "apps.apart_not") && !(other_space() && ["apps.lock", "home.secret"].contains(&l.0))).collect();
+        y = self.switches(ui, say(("Look", "Wygląd")), &LOOK[usize::from(self.v.on("apps.full"))..], area, y, clip);
+        y = self.switches(ui, say(("Leafy's rules", "Zasady Leafy")), &lists, area, y, clip);
+        y = self.switches(ui, say(("What it is told", "Co jej mówić")), &TOLD, area, y, clip);
         let a = &self.about;
         let mut rows = vec![];
         if a.is("counts") {
@@ -213,6 +200,35 @@ impl Settings {
         }
         let rows = vec![(g::ANDROID, say(("Android's own page", "Strona Androida")).to_string(), from, Some(AboutHit::Go("android")))];
         self.facts(ui, say(("More", "Więcej")), rows, area, y, clip)
+    }
+
+    /// Lists of the settings, each as a switch of this one app.
+    fn switches(&mut self, ui: &mut Ui, title: &str, lists: &[(&'static str, char)], area: Rect, mut y: f32, clip: Rect) -> f32 {
+        let k = ui.scale;
+        let c = ui.theme.roles.clone();
+        self.title_of(ui, title, area, &mut y, clip);
+        for (i, (key, ch)) in lists.iter().copied().enumerate() {
+            let Some(s) = leafy_schema::find(key) else { continue };
+            let hint = wrap(ui, about_hint(key).unwrap_or(say(s.hint)), 12.5, area.w - 160.0 * k);
+            let r = Rect::new(area.x, y, area.w, (46.0 + 18.0 * hint.len() as f32).max(62.0) * k);
+            y += r.h + 3.0 * k;
+            if r.bottom() < clip.y || r.y > clip.bottom() {
+                continue;
+            }
+            ui::pane(ui.scene, ui.theme, r, ui::row_corners(i, lists.len(), 24.0 * k, 6.0 * k), ui.theme.card());
+            let (tx, mut ty) = (r.x + 60.0 * k, r.y + if hint.is_empty() { r.h * 0.5 } else { 22.0 * k });
+            ui::icon(ui, Rect::new(r.x + 14.0 * k, r.y, 36.0 * k, r.h), ch, 22.0, c.primary);
+            ui::label(ui, about_name(key).unwrap_or(say(s.name)), BOLD, 15.0, tx, ty, c.on_surface, r);
+            for line in &hint {
+                ty += 19.0 * k;
+                ui::label(ui, line, REGULAR, 12.5, tx, ty, c.on_surface_variant, r);
+            }
+            // That list is of the exceptions.
+            let on = self.v.list(key).any(|v| v == self.about.id) != (key == "apps.apart_not");
+            switch(ui, &format!("about:{key}"), Rect::new(r.right() - 68.0 * k, r.y + (r.h - 32.0 * k) * 0.5, 52.0 * k, 32.0 * k), on);
+            self.hits.add_in(r, clip, Hit::About(AboutHit::List(key)));
+        }
+        y
     }
 
     fn title_of(&self, ui: &mut Ui, text: &str, area: Rect, y: &mut f32, clip: Rect) {
@@ -256,10 +272,33 @@ impl Settings {
 fn about_name(key: &str) -> Option<&'static str> {
     Some(say(match key {
         "net.blocked" => ("No internet", "Bez internetu"),
+        "fake.clip" => ("Cannot read what I copy", "Nie czyta schowka"),
         "fake.contacts" => ("Empty contacts", "Puste kontakty"),
         "fake.files" => ("Its own empty storage", "Własna pusta pamięć"),
         "freeze.apps" => ("Frozen until opened", "Zamrożona do otwarcia"),
+        "apps.apart_not" => ("Isolate from other apps", "Odizoluj od innych aplikacji"),
+        "apps.lock" => ("Locked", "Zablokowana"),
+        "home.hidden" => ("Hidden", "Ukryta"),
+        "home.secret" => ("Hidden behind the lock", "Ukryta za blokadą"),
+        "apps.full_for" => ("No black bars", "Bez czarnych pasków"),
         "root.hide" => ("Root hidden from it", "Ukryty przed nią root"),
+        _ => return None,
+    }))
+}
+
+/// Hints that speak of many, said of one.
+fn about_hint(key: &str) -> Option<&'static str> {
+    Some(say(match key {
+        "apps.apart_not" => ("It does not learn which other apps you have", "Nie dowie się, jakie masz inne aplikacje"),
+        "apps.veil" => ("They say only whose they are; a tap and your finger, face or PIN shows them for a moment", "Mówią tylko, czyje są; dotknięcie i palec, twarz lub PIN pokazuje je na chwilę"),
+        "fake.clip" => ("You still paste into it from the row above Leafy's keyboard", "Nadal wkleisz do niej tekst z paska nad klawiaturą Leafy"),
+        "apps.lock" => ("Opens to your finger, face or the phone's PIN", "Otwiera ją palec, twarz lub PIN telefonu"),
+        "home.hidden" => ("Not in the drawer, to keep it tidy", "Nie ma jej w szufladzie, żeby było czysto"),
+        "home.secret" => ("Gone from the home screen, search and recent apps; two fingers spread there show it", "Znika z ekranu głównego, wyszukiwania i ostatnich; pokaże ją rozsunięcie dwóch palców"),
+        "apps.full_for" => ("Fills the whole screen when opened anew", "Wypełni cały ekran po ponownym otwarciu"),
+        "apps.font" => ("In place of its own. Not for a bank or games", "Zamiast jej własnej. Nie dla banku i gier"),
+        "apps.dark" => ("While the phone is dark", "Gdy telefon jest ciemny"),
+        "apps.glass" => ("See-through, in the system's colours. Not for a bank", "Przezroczysta, w kolorach systemu. Nie dla banku"),
         _ => return None,
     }))
 }

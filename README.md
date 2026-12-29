@@ -23,7 +23,7 @@ Material 3 Expressive, coloured by your wallpaper. Everything has a transparent,
 * **Quick settings**: Move everything, resize the media player and the tiles, turn the sliders upright. The short and the full panel are arranged separately, and notifications can have a panel of their own
 * **Home screen**: Smart categories, a list, tiles or bubbles, and five styles of recent apps
 * **Status bar**: Customisable, with a live pill for music, timers and downloads
-* **Keyboard**: Suggestions in English and Polish, your favourite emoji, and an optional number row and toolbar with clipboard history
+* **Keyboard**: Suggestions in your phone's languages and English, your favourite emoji, and an optional number row and toolbar with clipboard history. Slide along the space bar to move the cursor
 
 ##
  **Everything where you'd look for it**
@@ -31,9 +31,9 @@ Material 3 Expressive, coloured by your wallpaper. Everything has a transparent,
 No extra app for tweaks. Everything sits in Android's own Settings, in the category you'd expect
 
 * **Sound**: An equaliser, wider stereo, headphones that sound like speakers and a better phone speaker, remembered for each device. AirPods, Beats, Nothing and CMF headphones show their battery and noise control, and a USB DAC can get your music untouched
-* **Privacy**: Give an app made-up contacts and photos, turn off its sensors, let USB only charge, ask for a PIN after the fingerprint, or restart the phone when it hasn't been unlocked for hours
+* **Privacy**: Apps you install don't see each other. Lock or hide any of them behind your fingerprint, cover its notifications until you confirm it's you, or give it empty contacts and storage. A second PIN can restart the phone, erase it, or open a space that looks like somebody else's phone. Files built like the apps that steal codes and money get a warning before you install them, though it's no antivirus
 * **Battery**: Deeper sleep for apps you rarely use, a battery saver you set up yourself, battery health and cycles
-* **Apps**: Dark theme or a transparent background for any app you pick, and you can uninstall nearly everything
+* **Apps**: Dark theme, your font, full screen or a transparent background for any app you pick, all on its info page, and you can uninstall nearly everything
 * **Nothing phones**: Our own Glyph lights that fade smoothly through every zone, for music, calls, charging, volume and timers
 * **Root and modules**: APatch, Zygisk and Xposed, all in one place
 
@@ -57,12 +57,8 @@ RAM the system uses with nothing open:
 |---|---|---|
 | Android 17 | 1.0 GB | 2 GB |
 | **Android 17 with LeafyAOSP** | **1.2 GB** | 2 GB |
-| Pixel | 2.8 GB | 12 GB |
-| Nothing OS | 3.1 GB | 12 GB |
-| HyperOS | 4.1 GB | 12 GB |
-| One UI 8 | 4.4 GB | 12 GB |
 
-*The first two were measured by us in the emulator, the others [by Tech Chooser](https://tech-chooser.com/blog/ram-usage-stock-android-vs-custom-ui-study). Android uses more RAM when there is more of it, so the 2 GB and 12 GB rows can't be compared directly. We found no measurements of LineageOS 24 or AxionOS ([how it was measured](docs/RAM.md))*
+*Both measured by us on the same 2 GB emulator, [this way](docs/RAM.md). We leave other systems out: the numbers we found come from phones with 12 GB, and Android uses more when there is more*
 
 ##
  **Leafy next to the others**

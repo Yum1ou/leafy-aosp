@@ -50,7 +50,7 @@ final class SystemUi {
     private static final java.util.concurrent.ConcurrentHashMap<String, Integer> IDS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Looked up once: some of it is asked for before every frame. */
-    private static int id(View v, String name) { return IDS.computeIfAbsent(name, n -> v.getResources().getIdentifier(n, "id", "com.android.systemui")); }
+    static int id(View v, String name) { return IDS.computeIfAbsent(name, n -> v.getResources().getIdentifier(n, "id", "com.android.systemui")); }
 
     /** Android orders another frame even for the place a view already has: said from within a frame, that never ends. */
     private static void shift(View v, android.graphics.Matrix m) {
@@ -97,14 +97,27 @@ final class SystemUi {
         glass.install();
         panes = new Notes(x);
         x.part("notifications", () -> panes.install(cl));
+        x.part("private notifications", () -> { veil = new Veil(x); veil.started(); veil.install(cl); });
         x.part("windows in flight", () -> new Flight(x).install(cl));
         x.part("codes for the keyboard", () -> panes.codes(cl));
         x.part("trembling calls", () -> panes.calls(cl));
         x.part("player of glass", () -> panes.player(cl));
         x.part("colours", () -> new Hues(x, cl).install());
         x.part("toasts", () -> glass.toasts(cl));
+        x.part("who is it", () -> glass.who(cl));
+        x.part("buttons", () -> {
+            Runnable[] ear = new Runnable[1];
+            ear[0] = () -> {
+                if (acts || Prefs.context == null) return;
+                acts = true;
+                Prefs.context.registerReceiver(new android.content.BroadcastReceiver() {
+                    @Override public void onReceive(Context c, Intent i) { x.quiet(() -> act(i.getStringExtra("what"))); }
+                }, new android.content.IntentFilter("org.leafy.ACT"), "android.permission.STATUS_BAR_SERVICE", null, Context.RECEIVER_EXPORTED);
+            };
+            Prefs.onChange(ear[0]);
+        });
         x.part("what goes on", () -> Prefs.onChange(() -> x.quiet(() -> {
-            if (live == null && Prefs.on("bar.live")) live = new Live(x, Prefs.context, panes, () -> shade != null && shade.shown());
+            if (live == null && (Prefs.on("bar.live") || Prefs.on("lock.live"))) live = new Live(x, Prefs.context, panes, () -> shade != null && shade.shown(), () -> { for (ViewGroup b : bars) if (b.isAttachedToWindow()) return b; return null; });
             if (live != null) live.look();
         })));
         x.part("Glyph", () -> Prefs.onChange(() -> {
@@ -245,7 +258,7 @@ final class SystemUi {
         if (clock.getTag(id(clock, "clock")) instanceof android.animation.ValueAnimator old) old.cancel();
         if (from == to) return;
         var a = android.animation.ValueAnimator.ofFloat(from, to).setDuration(220);
-        a.addUpdateListener(v -> clock.setTransitionAlpha((float) v.getAnimatedValue()));
+        a.addUpdateListener(v -> { clock.setTransitionAlpha((float) v.getAnimatedValue()); if (live != null) live.follow(); });
         clock.setTag(id(clock, "clock"), a);
         a.start();
     }
@@ -737,6 +750,11 @@ final class SystemUi {
             front.put(at, clock == null || !awake ? 0 : clock.getAlpha(), veil(root));
         }
         strip(root, day);
+        if (live != null) {
+            View padlock = root.findViewById(id(root, "device_entry_icon_view"));
+            float seen = (day == null ? 1 : day.getAlpha()) * (1 - aod.doze());
+            x.quiet(() -> live.lock(root, padlock, seen));
+        }
         around(root, clock, day, own && face != null ? face.tight() : null, clock == null ? null : shape(clock, size, turn, dx, dy, root.getWidth()));
     }
 
@@ -933,6 +951,28 @@ final class SystemUi {
         Field digit = Entry.field(key, "mDigit"), text = Entry.field(key, "mDigitText"), letters = Entry.field(key, "mKlondikeText");
         // First: without it a scrambled pad would lie to a keyboard.
         typed(key, digit);
+        // No frame around the dots: they are the field.
+        x.after(Entry.find(cl.loadClass("com.android.keyguard.KeyguardPinBasedInputView"), "onFinishInflate"), (self, a, r) -> {
+            View v = (View) self, dots = v.findViewById(id(v, "pinEntry"));
+            if (dots == null) return;
+            dots.setDefaultFocusHighlightEnabled(false);
+            dots.setBackground(null);
+            dots.getViewTreeObserver().addOnPreDrawListener(() -> { if (dots.getBackground() != null) dots.setBackground(null); return true; });
+        });
+        x.part("PIN without enter", () -> x.around(Entry.find(Class.forName("com.android.internal.widget.LockPatternUtils"), "isAutoPinConfirmEnabled", int.class), k ->
+            Prefs.on("lock.auto_pin") ? (Object) (length(k.getThisObject(), (int) k.getArg(0)) > 0) : k.proceed()));
+        x.part("PIN in questions", this::question);
+        x.part("no emergency button", () -> x.after(Entry.find(cl.loadClass("com.android.keyguard.EmergencyButton"), "onFinishInflate"), (self, a, r) -> {
+            View v = (View) self;
+            boolean[] ours = {false};
+            v.getViewTreeObserver().addOnPreDrawListener(() -> {
+                // During a call it is the way back to it.
+                boolean hide = Prefs.on("lock.no_emergency") && !v.getContext().getSystemService(android.telecom.TelecomManager.class).isInCall();
+                if (hide && v.getVisibility() == View.VISIBLE) { v.setVisibility(View.INVISIBLE); ours[0] = true; }
+                else if (!hide && ours[0]) { v.setVisibility(View.VISIBLE); ours[0] = false; }
+                return true;
+            });
+        }));
         x.before(Entry.find(cl.loadClass("com.android.keyguard.KeyguardPINView"), "startAppearAnimation"), (self, a, r) -> {
             List<View> keys = new ArrayList<>();
             collect((View) self, key, keys);
@@ -955,6 +995,69 @@ final class SystemUi {
                 veil((View) letters.get(k), mix);
             }
         });
+    }
+
+    private static int length(Object locks, int user) throws ReflectiveOperationException { return (int) Entry.find(locks.getClass(), "getPinLength", int.class).invoke(locks, user); }
+
+    private Object enter;
+    private int typedNow;
+    private boolean ofEnter;
+
+    /** The pad in the question about the PIN: the lock screen's keys, and no enter when that is chosen. */
+    private void question() throws Throwable {
+        Class<?> pad = cl.loadClass("com.android.systemui.biometrics.ui.view.CredentialPinPadKt"), keys = cl.loadClass("com.android.systemui.bouncer.ui.composable.PinBouncerKt");
+        var press = Entry.find(cl.loadClass("kotlin.jvm.functions.Function0"), "invoke");
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        Class<?> look = cl.loadClass("kotlin.jvm.functions.Function3");
+        Object unit = Entry.field(cl.loadClass("kotlin.Unit"), "INSTANCE").get(null);
+        Object nothing = java.lang.reflect.Proxy.newProxyInstance(cl, new Class<?>[] {look}, (self, m, a) -> switch (m.getName()) {
+            case "equals" -> self == a[0];
+            case "hashCode" -> 7;
+            case "toString" -> "no sign";
+            default -> unit;
+        });
+        for (var m : keys.getDeclaredMethods()) {
+            // (Compose keeps a colour in the upper half of a long.)
+            if (m.getName().startsWith("DigitButton")) x.around(m, k -> k.proceed(shaded(k.getArgs().toArray(), glassKey(false))));
+            if (m.getName().startsWith("ActionButton")) x.around(m, k -> {
+                Object[] a = k.getArgs().toArray();
+                boolean last = "key_enter".equals(a[3]);
+                if (last) enter = a[2];
+                ofEnter = last && auto();
+                if (ofEnter) a[1] = true;
+                try { return k.proceed(shaded(a, glassKey(true))); } finally { ofEnter = false; }
+            });
+            if (m.getName().startsWith("PinPadButton")) x.around(m, k -> {
+                if (!ofEnter) return k.proceed();
+                Object[] a = k.getArgs().toArray();
+                for (int i = 0; i < a.length; i++) if (a[i] instanceof Long) a[i] = 0L; else if (look.isInstance(a[i])) a[i] = nothing;
+                return k.proceed(a);
+            });
+        }
+        for (var m : pad.getDeclaredMethods()) if (m.getName().equals("PinDisplay")) x.after(m, (self, a, r) -> {
+            int n = a[0] instanceof String s ? s.length() : 0, was = typedNow;
+            typedNow = n;
+            Object go = enter;
+            if (n > was && go != null && auto() && n == length(locks(), 0)) main.post(() -> x.quiet(() -> press.invoke(go)));
+        });
+    }
+
+    private Object locks;
+    private Object locks() throws ReflectiveOperationException {
+        if (locks == null) locks = Class.forName("com.android.internal.widget.LockPatternUtils").getConstructor(android.content.Context.class).newInstance(Prefs.context);
+        return locks;
+    }
+    private boolean auto() throws ReflectiveOperationException { return Prefs.on("lock.auto_pin") && length(locks(), 0) > 0; }
+
+    private static long glassKey(boolean action) {
+        boolean dark = (Prefs.context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        long c = action ? dark ? 0x1fffffffL : 0x24000000L : dark ? 0x40000000L : 0x80ffffffL;
+        return c << 32;
+    }
+
+    private static Object[] shaded(Object[] a, long colour) {
+        for (int i = 0; i < a.length; i++) if (a[i] instanceof Long) a[i] = colour;
+        return a;
     }
 
     /** A keyboard's digits press the key at the digit's usual place: find where it is now. */
@@ -1249,6 +1352,7 @@ final class SystemUi {
             if (shade == null) {
                 try {
                     shade = new org.leafy.app.Shade(Prefs.context);
+                    shade.cover = veil;
                 } catch (LinkageError e) {
                     x.log(android.util.Log.WARN, Entry.TAG, "no panel", e);
                     return;
@@ -1259,6 +1363,7 @@ final class SystemUi {
     }
 
     private volatile Lamps lamps;
+    private Veil veil;
     private boolean found;
 
     private void lights() {
@@ -1368,12 +1473,21 @@ final class SystemUi {
 
     private boolean awake = true;
     private SensorEventListener listener;
+    private android.os.PowerManager.WakeLock hold;
+    private boolean inDark;
 
     private void shake() {
         SensorManager m = Prefs.context.getSystemService(SensorManager.class);
-        boolean want = awake && !Prefs.get("gesture.shake").isEmpty() && !Prefs.get("gesture.shake").equals("none");
+        boolean want = (awake || Prefs.on("gesture.shake_dark")) && !Prefs.get("gesture.shake").isEmpty() && !Prefs.get("gesture.shake").equals("none");
+        // Set otherwise than when it began to listen: anew.
+        if (want && listener != null && inDark != Prefs.on("gesture.shake_dark")) {
+            m.unregisterListener(listener);
+            listener = null;
+            if (hold != null) { hold.release(); hold = null; }
+        }
         if (want && listener == null) {
-            Sensor s = m.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+            // One that wakes the phone, where it has it.
+            Sensor w = Prefs.on("gesture.shake_dark") ? m.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION, true) : null, s = w != null ? w : m.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
             if (s == null) return;
             listener = new SensorEventListener() {
                 private int turns;
@@ -1400,19 +1514,35 @@ final class SystemUi {
                 @Override public void onAccuracyChanged(Sensor s, int a) {}
             };
             m.registerListener(listener, s, SensorManager.SENSOR_DELAY_UI);
+            if (Prefs.on("gesture.shake_dark") && w == null) {
+                hold = Prefs.context.getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "leafy:shake");
+                hold.acquire();
+            }
+            inDark = Prefs.on("gesture.shake_dark");
         } else if (!want && listener != null) {
             m.unregisterListener(listener);
             listener = null;
+            if (hold != null) { hold.release(); hold = null; }
         }
     }
 
-    private boolean torch;
+    private boolean torch, acts;
 
     private void shaken() throws Throwable {
+        Prefs.context.getSystemService(android.os.Vibrator.class).vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_HEAVY_CLICK));
+        act(Prefs.get("gesture.shake"));
+    }
+
+    /** What a shake or a button was told to do. */
+    private void act(String what) throws Throwable {
         Context c = Prefs.context;
-        c.getSystemService(android.os.Vibrator.class).vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_HEAVY_CLICK));
-        switch (Prefs.get("gesture.shake")) {
+        switch (what) {
             case "torch" -> {
+                // Ours knows of the Glyph and the brightness.
+                if (shade != null && shade.alive()) {
+                    shade.press("torch");
+                    return;
+                }
                 CameraManager m = c.getSystemService(CameraManager.class);
                 for (String id : m.getCameraIdList()) {
                     if (Boolean.TRUE.equals(m.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
@@ -1420,6 +1550,17 @@ final class SystemUi {
                         break;
                     }
                 }
+            }
+            case "song" -> {
+                AudioManager m = c.getSystemService(AudioManager.class);
+                for (int a : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) m.dispatchMediaKeyEvent(new android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+            }
+            case "notes", "app" -> {
+                String app = what.equals("notes") ? "org.leafy.notes" : Prefs.get("button.app").trim().split("[ ,]+")[0];
+                Intent i = app.isEmpty() ? null : c.getPackageManager().getLaunchIntentForPackage(app);
+                if (i == null) return;
+                c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                if (c.getSystemService(KeyguardManager.class).isKeyguardLocked()) Strip.unlock();
             }
             case "camera" -> c.startActivity(new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             case "mute" -> {

@@ -231,6 +231,10 @@ impl Panel {
         let now = format!("{}\n{}\n{}", self.media.title, self.media.artist, get("art"));
         if now != self.cover_of {
             c.cover = crate::sys::song_cover().map(std::sync::Arc::new);
+            c.cover_seed = c.cover.as_ref().and_then(|i| {
+                let pixels: Vec<[u8; 3]> = i.rgba.chunks_exact(4).step_by(37).map(|p| [p[0], p[1], p[2]]).collect();
+                leafy_core::hct::accents(&pixels).first().copied()
+            });
             self.cover_of = now;
         }
         c.extras = ["shuffle", "like", "repeat"].map(|k| !get(k).is_empty());

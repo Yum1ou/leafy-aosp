@@ -169,6 +169,11 @@ pub fn paint_tip(ui: &mut Ui, area: Rect) {
 pub fn clip_page(ui: &mut Ui, start: usize, r: Rect) {
     let m = 3.0 * ui.scale;
     ui.scene.clip_from(start, Rect::new(r.x - m, r.y, r.w + 2.0 * m, r.h));
+    // A page melts into what is around it instead of being cut off: at each
+    // end by as much as there is beyond it. Not at the edge of the screen.
+    if r.h > 200.0 * ui.scale && cfg!(target_os = "android") {
+        ui.scene.melt_from(start, r, 18.0 * ui.scale);
+    }
 }
 
 /// A rect scaled by `k` about its middle.

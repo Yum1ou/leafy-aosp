@@ -23,7 +23,16 @@ final class Core {
     Core(Entry x, ClassLoader cl) {
         this.x = x;
         this.cl = cl;
+        keys = new Keys(x, cl);
+        locks = new Locks(x, cl);
+        apart = new Apart(x);
+        other = new Other(x);
     }
+
+    private final Keys keys;
+    private final Locks locks;
+    private final Apart apart;
+    private final Other other;
 
     void install() {
         x.part("start", () -> {
@@ -33,11 +42,20 @@ final class Core {
             x.after(Entry.find(ams, "finishBooting"), (self, a, r) -> {
                 Context c = (Context) context.get(self);
                 Prefs.start(c, false);
+                x.quiet(() -> keys.start(c));
+                x.quiet(() -> locks.start(c));
+                x.quiet(() -> apart.started(c));
+                x.quiet(() -> other.started(c));
                 c.registerReceiver(new android.content.BroadcastReceiver() {
                     @Override public void onReceive(Context c, android.content.Intent i) { x.quiet(() -> rings(c, i)); }
                 }, new android.content.IntentFilter("org.leafy.phone.RINGS"), "org.leafy.permission.INSIDE", null, Context.RECEIVER_EXPORTED);
             });
         });
+        x.part("buttons", keys::install);
+        x.part("locked apps", locks::install);
+        x.part("apart", () -> apart.install(cl));
+        x.part("another phone", () -> other.install(cl));
+        x.part("told", () -> new Told(x).install(cl));
         x.part("PINs", this::pins);
         // (1: every way up; Android asks for it on each turn of the phone.)
         x.part("upside down", () -> x.around(Entry.find(cl.loadClass("com.android.server.wm.DisplayRotation"), "getAllowAllRotations"), c -> {
@@ -111,7 +129,7 @@ final class Core {
 
     /** They may ask our settings how thick the glass is; no other app learns that we are here. */
     private void guests() {
-        String list = Prefs.get("apps.glass");
+        String list = (Prefs.get("apps.glass") + " " + Prefs.get("apps.font")).trim();
         if (list.isEmpty()) return;
         x.quiet(() -> {
             Context c = Prefs.context;
@@ -333,12 +351,20 @@ final class Core {
         Class<?> credential = Class.forName("com.android.internal.widget.LockscreenCredential");
         var bytes = Entry.find(credential, "getCredential");
         var no = Entry.find(Class.forName("com.android.internal.widget.VerifyCredentialResponse"), "fromError", new Class<?>[0]);
+        x.part("length of the PIN", () -> lengths(service, credential));
         x.around(Entry.find(service, "doVerifyCredential"), c -> {
-            String hard = Prefs.secret("secret.hard"), duress = Prefs.secret("secret.duress");
+            if (!Prefs.on("lock.auto_pin") || c.getArg(0) == null) return c.proceed();
+            Object copy = Entry.find(credential, "duplicate").invoke(c.getArg(0)), r = c.proceed();
+            x.quiet(() -> { if ((boolean) Entry.find(no.getReturnType(), "isMatched").invoke(r)) try { learn((int) c.getArg(1), copy); } catch (Exception e) { throw new IllegalStateException(e); } });
+            return r;
+        });
+        x.around(Entry.find(service, "doVerifyCredential"), c -> {
+            String hard = Prefs.secret("secret.hard"), duress = Prefs.secret("secret.duress"), away = Prefs.secret("secret.other");
+            int who = (int) c.getArg(1);
             Object typed = c.getArg(0);
             // Just after the start: held is held, also before it is known by what.
             if (!Prefs.settled && HELD.exists()) return no(no);
-            if (hard.isEmpty() && duress.isEmpty() || typed == null || !(bytes.invoke(typed) instanceof byte[] pin) || pin.length == 0) return c.proceed();
+            if (hard.isEmpty() && duress.isEmpty() && away.isEmpty() || typed == null || !(bytes.invoke(typed) instanceof byte[] pin) || pin.length == 0) return c.proceed();
             if (same(duress, pin)) {
                 new Thread(this::erase, "leafy-erase").start();
                 return no(no);
@@ -358,8 +384,51 @@ final class Core {
                 return no(no);
             }
             // Without a locking PIN there would be no way to let it go.
-            return HELD.exists() && !hard.isEmpty() ? no(no) : c.proceed();
+            if (HELD.exists() && !hard.isEmpty()) return no(no);
+            if (who == 0 && other.ready() && same(away, pin)) {
+                other.enter(c.getThisObject(), new String(pin, java.nio.charset.StandardCharsets.UTF_8));
+                return no(no);
+            }
+            if (!other.is(who)) return c.proceed();
+            // The owner's PIN leads back from there.
+            Object mine = Entry.find(credential, "duplicate").invoke(typed), done = c.proceed();
+            var fits = Entry.find(no.getReturnType(), "isMatched");
+            if (!(boolean) fits.invoke(done) && (boolean) fits.invoke(Entry.find(service, "doVerifyCredential").invoke(c.getThisObject(), mine, 0, null, c.getArg(3)))) other.back();
+            return done;
         });
+    }
+
+    /** Android keeps a PIN's length only for its own automatic confirming, from six digits up. */
+    private static final File LENGTHS = new File("/data/system/leafy-pin");
+    private final java.util.Properties lengths = new java.util.Properties();
+
+    private void learn(int user, Object typed) throws Exception {
+        String n = "0";
+        if (Prefs.on("lock.auto_pin") && (boolean) Entry.find(typed.getClass(), "isPin").invoke(typed)) n = String.valueOf(((byte[]) Entry.find(typed.getClass(), "getCredential").invoke(typed)).length);
+        synchronized (lengths) {
+            if (n.equals(lengths.getProperty(String.valueOf(user), "0"))) return;
+            lengths.setProperty(String.valueOf(user), n);
+            try (var out = new java.io.FileOutputStream(LENGTHS)) { lengths.store(out, null); }
+        }
+    }
+
+    private void lengths(Class<?> service, Class<?> credential) throws Throwable {
+        if (LENGTHS.exists()) try (var in = new java.io.FileInputStream(LENGTHS)) { lengths.load(in); }
+        x.around(Entry.find(service, "getPinLength", int.class), k -> {
+            Object r = k.proceed();
+            if ((int) r > 0 || !Prefs.on("lock.auto_pin")) return r;
+            synchronized (lengths) {
+                int n = Integer.parseInt(lengths.getProperty(String.valueOf(k.getArg(0)), "0"));
+                return n > 0 ? (Object) n : r;
+            }
+        });
+        // Another PIN: by the old length nobody could finish typing it.
+        x.around(Entry.find(service, "setLockCredentialInternal"), k -> {
+            Object to = k.getArg(0), copy = Entry.find(credential, "duplicate").invoke(to), r = k.proceed();
+            if (Boolean.TRUE.equals(r)) x.quiet(() -> { try { learn((int) k.getArg(2), copy); } catch (Exception e) { throw new IllegalStateException(e); } });
+            return r;
+        });
+        Prefs.onChange(() -> { if (!Prefs.on("lock.auto_pin") && Prefs.settled && LENGTHS.exists()) { LENGTHS.delete(); synchronized (lengths) { lengths.clear(); } } });
     }
 
     private static Object no(java.lang.reflect.Method fromError) throws ReflectiveOperationException {
@@ -384,7 +453,7 @@ final class Core {
             int use = a.getUsage();
             boolean call = use == AudioAttributes.USAGE_VOICE_COMMUNICATION || use == AudioAttributes.USAGE_NOTIFICATION_RINGTONE || use == AudioAttributes.USAGE_ALARM
                 || String.valueOf(client.invoke(winner)).startsWith("AudioFocus_For_Phone");
-            boolean music = use == AudioAttributes.USAGE_MEDIA && a.getContentType() == AudioAttributes.CONTENT_TYPE_MUSIC && (Integer) c.getArg(0) == AudioManager.AUDIOFOCUS_GAIN;
+            boolean music = !Prefs.on("sound.both") && use == AudioAttributes.USAGE_MEDIA && a.getContentType() == AudioAttributes.CONTENT_TYPE_MUSIC && (Integer) c.getArg(0) == AudioManager.AUDIOFOCUS_GAIN;
             return call || music ? c.proceed() : null;
         });
     }
@@ -424,9 +493,19 @@ final class Core {
 
     private void full() throws Throwable {
         Class<?> c = cl.loadClass("com.android.server.wm.AppCompatAspectRatioOverrides");
+        called = Entry.field(cl.loadClass("com.android.server.wm.ActivityRecord"), "packageName");
+        var of = Entry.field(c, "mActivityRecord");
         for (var m : c.getDeclaredMethods()) {
-            if (m.getName().equals("hasFullscreenOverride")) x.around(m, k -> Prefs.on("apps.full") ? true : k.proceed());
+            if (m.getName().equals("hasFullscreenOverride")) x.around(m, k -> whole(of.get(k.getThisObject())) ? true : k.proceed());
         }
-        x.around(Entry.find(cl.loadClass("com.android.server.wm.ActivityRecord"), "getMaxAspectRatio"), k -> Prefs.on("apps.full") ? 0f : k.proceed());
+        x.around(Entry.find(cl.loadClass("com.android.server.wm.ActivityRecord"), "getMaxAspectRatio"), k -> whole(k.getThisObject()) ? 0f : k.proceed());
+    }
+
+    private java.lang.reflect.Field called;
+
+    private boolean whole(Object activity) throws ReflectiveOperationException {
+        if (Prefs.on("apps.full")) return true;
+        String some = Prefs.get("apps.full_for");
+        return !some.isEmpty() && java.util.Arrays.asList(some.split("[ ,]+")).contains((String) called.get(activity));
     }
 }

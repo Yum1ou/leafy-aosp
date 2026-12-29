@@ -49,6 +49,38 @@ final class Glass {
         });
     }
 
+    /** The question for a finger, a face or the PIN: before a locked app, a payment, the locked pictures. */
+    void who(ClassLoader cl) throws Throwable {
+        Class<?> c = cl.loadClass("com.android.systemui.biometrics.AuthContainerView");
+        x.after(Entry.find(c, "onAttachedToWindow"), (self, a, r) -> {
+            float cover = Prefs.number("glass.panel_opacity", 1), dp = Resources.getSystem().getDisplayMetrics().density;
+            int blur = Math.round(Prefs.number("glass.blur", 24) * dp);
+            ViewGroup all = (ViewGroup) self;
+            int id = all.getResources().getIdentifier("panel", "id", "com.android.systemui");
+            View panel = id == 0 ? null : all.findViewById(id);
+            if (panel == null || cover >= 1 || blur == 0 || !Prefs.get("glass.asks").equals("leafy")) return;
+            // Its colour and shape come only with what is shown in it.
+            Drawable[] mine = {null};
+            all.getViewTreeObserver().addOnPreDrawListener(() -> {
+                Drawable own = panel.getBackground();
+                if (own == null || own == mine[0]) return true;
+                x.quiet(() -> {
+                    android.graphics.Outline o = new android.graphics.Outline();
+                    if (panel.getOutlineProvider() != null) panel.getOutlineProvider().getOutline(panel, o);
+                    float corner = o.getRadius() > 0 ? o.getRadius() : Prefs.number("shape.radius", 28) * dp;
+                    thin(own, cover);
+                    glass(panel, own, corner, blur);
+                    Drawable mist = ((android.graphics.drawable.LayerDrawable) panel.getBackground()).getDrawable(0);
+                    // It stands on the edge of the screen.
+                    if (panel.getBottom() >= all.getHeight()) Entry.find(mist.getClass(), "setCornerRadius", float.class, float.class, float.class, float.class).invoke(mist, corner, corner, 0f, 0f);
+                    panel.setElevation(0);
+                    mine[0] = panel.getBackground();
+                });
+                return true;
+            });
+        });
+    }
+
     private static void ink(View v) {
         boolean dark = (v.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if (v instanceof android.widget.TextView t) t.setTextColor(Asks.ink(v.getContext(), dark));

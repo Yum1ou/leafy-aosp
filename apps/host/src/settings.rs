@@ -291,6 +291,13 @@ fn switch(ui: &mut Ui, id: &str, r: Rect, on: bool) {
     leafy_shell::settings::paint_switch(ui.scene, ui.theme, r, k, ui.scale);
 }
 
+/// The space behind the other PIN (a user of Android other than the first) does
+/// not speak of locks and PINs.
+fn other_space() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() >= 100_000)
+}
+
 impl Settings {
     pub fn new(page: Option<PathBuf>) -> Settings {
         let config = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap_or_default());
@@ -826,6 +833,9 @@ impl Settings {
         let all = pages().iter().enumerate().filter(|(_, p)| self.here(p.id)).flat_map(|(i, p)| p.settings().map(move |s| (i, s)));
         all.filter(|(i, s)| {
             let p = &pages()[*i];
+            if other_space() && (s.key.starts_with("secret.") || s.key == "apps.lock" || s.key == "home.secret") {
+                return false;
+            }
             let text = plain(&format!("{} {} {} {} {} {}", s.name.0, s.name.1, s.hint.0, s.hint.1, p.name.0, p.name.1));
             words.iter().all(|w| text.contains(w))
         })
@@ -896,6 +906,8 @@ impl Settings {
             let n = items[i..].iter().take_while(|x| matches!(x, Item::Setting(_))).count();
             // Chosen on the pages of the modules themselves.
             let shown: Vec<&'static Setting> = items[i..i + n].iter().filter_map(|x| if let Item::Setting(s) = x { Some(s) } else { None }).filter(|s| match s.key {
+                "apps.lock" | "home.secret" if other_space() => false,
+                k if k.starts_with("secret.") && other_space() => false,
                     "root.icons" | "root.xposed" | "do.modules" => false,
                     // Only what the choice above them asks for.
                     "aod.while" => self.v.get("aod.when") == "while",

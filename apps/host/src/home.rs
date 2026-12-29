@@ -131,6 +131,10 @@ pub struct Launcher {
     naming: Option<Naming>,
     /// Hidden apps and names of the user's own.
     hidden: Vec<String>,
+    /// The drawer shows the apps behind the lock, and only them.
+    secret: bool,
+    /// A second finger beside the first: which, and how far apart they were.
+    second: Option<(i32, (f32, f32), f32)>,
     names: Vec<(String, String)>,
     /// Pictures of the user's own, an icon pack for the rest, categories.
     faces: Vec<(String, String)>,
@@ -171,6 +175,11 @@ pub struct Launcher {
     scale: f32,
 }
 
+/// "org.app/.Main" is of org.app.
+fn package(id: &str) -> &str {
+    id.split('/').next().unwrap_or(id)
+}
+
 impl Launcher {
     pub fn new() -> Launcher {
         let _ = leafy_shell::iconcache::DROID.set(sys::app_icon);
@@ -203,6 +212,8 @@ impl Launcher {
             edge: None,
             naming: None,
             hidden: Vec::new(),
+            secret: false,
+            second: None,
             names: Vec::new(),
             faces: Vec::new(),
             pack: None,
@@ -243,10 +254,20 @@ impl Launcher {
                 Some(("category", n)) => own.names.push(n.into()),
                 Some(("called", rest)) => own.renamed.extend(rest.split_once(' ').and_then(|(i, n)| Some((i.parse().ok()?, n.to_string())))),
                 Some(("first", rest)) => own.order = rest.split(' ').filter_map(|n| n.parse().ok()).collect(),
-                Some(("hide", id)) => l.hidden.push(id.into()),
+                // (Up to 0.1 the home screen kept these itself.)
+                Some(("hide", id)) => l.hidden.push(package(id).into()),
                 Some(("name", rest)) => l.names.extend(rest.split_once(' ').map(|(id, n)| (id.to_string(), n.to_string()))),
                 _ => {}
             }
+        }
+        let old = !l.hidden.is_empty();
+        for h in sys::settings().iter().filter(|s| s.0 == "home.hidden").flat_map(|s| s.1.split([' ', ','])).filter(|h| !h.is_empty()) {
+            if !l.hidden.iter().any(|o| o == h) {
+                l.hidden.push(h.into());
+            }
+        }
+        if old {
+            sys::call_text("put", &format!("home.hidden\t{}", l.hidden.join(",")));
         }
         *leafy_shell::apps::OWN.write().unwrap_or_else(|e| e.into_inner()) = own;
         l.list();
@@ -275,6 +296,10 @@ impl Launcher {
 
     fn save_tiles(&self) {
         save("tiles", &self.board.tiles.iter().map(|(id, n)| format!("{id} {n}\n")).collect::<String>());
+    }
+
+    fn hides(&self, id: &str) -> bool {
+        self.hidden.iter().any(|h| h == package(id))
     }
 
     /// The style as the settings have it now.
@@ -354,7 +379,7 @@ impl Launcher {
     }
 
     fn save_apps(&self) {
-        let mut s: String = self.hidden.iter().map(|h| format!("hide {h}\n")).collect();
+        let mut s = String::new();
         s.extend(self.names.iter().map(|(id, n)| format!("name {id} {n}\n")));
         s.extend(self.faces.iter().map(|(id, f)| format!("face {id} {f}\n")));
         s.extend(self.pack.iter().map(|p| format!("pack {p}\n")));
@@ -397,17 +422,23 @@ impl Launcher {
         let get = |k: &str, d: &str| set.iter().find(|s| s.0 == k).map_or(d.to_string(), |s| s.1.clone());
         let hex = |c: leafy_core::Color| format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b);
         let size = (60.0 * self.scale * self.config.theme.home_icon.max(self.config.theme.drawer_icon)).round().clamp(48.0, 320.0);
-        let look = format!("{};{};{};{};{size}", get("home.icons", "tinted") + ":" + &get("home.sign", "1"), get("home.shape", "circle"), hex(leafy_shell::shell::plate_color(theme)), hex(leafy_shell::shell::icon_color(theme)));
+        let look = format!("{};{};{};{};{size}", get("home.icons", "tinted") + ":" + &get("home.sign", "1"), get("home.shape", "circle"), format!("{:02x}{}", (get("home.plate_seen", "1").parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0) * 255.0).round() as u8, hex(leafy_shell::shell::plate_color(theme))), hex(leafy_shell::shell::icon_color(theme)));
         let all = get("home.show_hidden", "false") == "true";
-        let drawn = format!("{look}{all}");
+        let behind = get("home.secret", "");
+        let behind = |id: &str| behind.split([' ', ',']).any(|p| !p.is_empty() && id.strip_prefix(p).is_some_and(|r| r.starts_with('/')));
+        let hidden = get("home.hidden", "");
+        let drawn = format!("{look}{all}{}{}{hidden}", self.secret, get("home.secret", ""));
         if drawn == self.drawn {
             return;
         }
         self.drawn = drawn;
+        self.hidden = hidden.split([' ', ',']).filter(|h| !h.is_empty()).map(str::to_string).collect();
         self.look = look.clone();
         let entries = self
             .listed
             .iter()
+            // Behind the lock: as if it were not there.
+            .filter(|a| self.secret || !behind(&a.0))
             .map(|(id, name, kind, _)| AppEntry {
                 id: id.clone(),
                 name: self.names.iter().find(|n| n.0 == *id).map_or(name.clone(), |n| n.1.clone()),
@@ -419,7 +450,7 @@ impl Launcher {
                 },
                 terminal: false,
                 categories: vec![self.kinds.iter().find(|k| k.0 == *id).map_or_else(|| category(id, kind).to_string(), |k| format!("own:{}", k.1))],
-                hidden: !all && self.hidden.contains(id),
+                hidden: if self.secret { !behind(id) } else { !all && self.hides(id) },
             })
             .collect();
         self.apps.set_entries(entries);
@@ -489,6 +520,9 @@ impl Launcher {
         }
         if !on {
             sys::call_bool("setKeyboard", false);
+        }
+        if !on && std::mem::take(&mut self.secret) {
+            self.drawn.clear();
         }
         self.open = on;
         self.sheet.set_target(if on { 1.0 } else { 0.0 });
@@ -612,12 +646,11 @@ impl Launcher {
                     }
                     MenuItem::Hide | MenuItem::Unhide => {
                         if item == MenuItem::Hide {
-                            self.hidden.push(id);
+                            self.hidden.push(package(&id).into());
                         } else {
-                            self.hidden.retain(|h| *h != id);
+                            self.hidden.retain(|h| h != package(&id));
                         }
-                        self.save_apps();
-                        self.drawn.clear();
+                        sys::call_text("put", &format!("home.hidden\t{}", self.hidden.join(",")));
                     }
                     MenuItem::Info => sys::call_text("info", &id),
                     MenuItem::Icon => {
@@ -1436,8 +1469,12 @@ impl App for Launcher {
         let mut guests: Vec<(&'static str, Rect, f32)> = Vec::new();
         let mut seen = self.board.style.own() && t < 0.5;
         if self.board.style.own() && t < 0.999 {
-            let clock = (format!("{}:{}", wctx.hour, wctx.minute), format!("{}, {} {}", wctx.weekday, wctx.day, wctx.month));
-            self.board.paint(ui, area, &self.apps, &mut self.icons, &self.dock, look.icon, look.labels, (&clock.0, &clock.1));
+            homewidgets::FACE.with(|f| f.borrow_mut().1 = None);
+            self.board.paint(ui, area, &self.apps, &mut self.icons, &self.dock, look.icon, look.labels, &wctx, weight);
+            if let Some(r) = homewidgets::FACE.with(|f| f.borrow().1) {
+                let ink = ui.theme.roles.on_surface;
+                self.face(r, (ink.r as u32 + ink.g as u32 + ink.b as u32) < 380);
+            }
             self.dock_layout = None;
         } else if t < 0.999 {
             let at = self.at.position;
@@ -1569,10 +1606,41 @@ impl App for Launcher {
     fn finger(&mut self, _: &mut Cx, f: &Finger) {
         match f.tip {
             Tip::Down if self.touch.is_none() => self.down(f),
-            Tip::Down => {}
+            Tip::Down => {
+                // Two fingers on a bare page: spread apart they ask for what is behind the lock.
+                if let Some(t) = self.touch.as_ref().filter(|_| !self.open && !self.editing() && self.over.is_none() && self.walls.is_none() && self.naming.is_none()) {
+                    self.second = Some((f.id, (f.x, f.y), (f.x - t.last.0).hypot(f.y - t.last.1)));
+                }
+            }
+            Tip::Move if self.second.is_some() => {
+                let (Some(s), Some(t)) = (self.second.as_mut(), self.touch.as_mut()) else { return };
+                if s.0 == f.id {
+                    s.1 = (f.x, f.y);
+                } else if t.id == f.id {
+                    t.last = (f.x, f.y);
+                }
+                if (s.1 .0 - t.last.0).hypot(s.1 .1 - t.last.1) - s.2 > 90.0 * self.scale {
+                    self.second = None;
+                    // The first finger does nothing more.
+                    t.way = Way::Used;
+                    let page = self.page;
+                    self.pages[page].press = None;
+                    self.dock_press = None;
+                    (self.board.press, self.board.finger) = (None, None);
+                    self.go(page);
+                    if sys::settings().iter().any(|s| s.0 == "home.secret" && !s.1.trim().is_empty()) {
+                        crate::feel::hold();
+                        sys::call("secret");
+                    }
+                }
+            }
             Tip::Move => self.moved(f),
-            Tip::Up => self.up(f),
+            Tip::Up => {
+                self.second = None;
+                self.up(f);
+            }
             Tip::Cancel => {
+                self.second = None;
                 self.touch = None;
                 self.dock_press = None;
                 self.drawer.press = None;
@@ -1601,6 +1669,13 @@ impl App for Launcher {
                 Some("home") => self.home(),
                 Some("apps") => self.list(),
                 Some("drawer") => self.show(true),
+                Some("secret") => {
+                    self.secret = true;
+                    self.drawn.clear();
+                    self.show(true);
+                }
+                // Left: locked again.
+                Some("left") if self.secret => self.show(false),
                 Some(w) if w.starts_with("pin ") => self.add(&w[4..]),
                 Some(w) if w.starts_with("photo ") => {
                     let id = std::mem::take(&mut self.photo_for);
@@ -1636,7 +1711,7 @@ impl Launcher {
         if (docked || self.dock.len() < DOCK_MAX) && self.dock_look != DockLook::Off {
             items.push(MenuItem::Dock);
         }
-        items.extend([MenuItem::Rename, MenuItem::Icon, MenuItem::Category, if self.hidden.contains(&e.id) { MenuItem::Unhide } else { MenuItem::Hide }, MenuItem::Info]);
+        items.extend([MenuItem::Rename, MenuItem::Icon, MenuItem::Category, if self.hides(&e.id) { MenuItem::Unhide } else { MenuItem::Hide }, MenuItem::Info]);
         if !["com.android.settings/", "org.leafy.settings/", "org.leafy.store/"].iter().any(|k| e.id.starts_with(k)) {
             items.push(MenuItem::Uninstall);
         }

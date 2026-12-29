@@ -11,6 +11,11 @@ Android ma być spójny z desktopowym LeafyUI: te same kolory, szkło, obramowan
 - Testy jednostkowe `apps/host` (dziś się nie kompilują).
 
 ## Niesprawdzone
+- Inny telefon pod PIN-em, blokada schowka, zdjęcia bez miejsca, nowe aplikacje bez internetu: napisane, nieprzeklikane.
+- Oznaki wirusa: ocena po budowie pliku, próbowana tylko na aplikacjach testowych; bez listy znanych wirusów.
+- Dwa odtwarzacze naraz: bez próby na dwóch prawdziwych aplikacjach.
+- Druga przestrzeń (PIN „Inny telefon”) i prywatne powiadomienia: na telefonie, z prawdziwym odciskiem.
+- Izolacja aplikacji: czy menedżery kopii, Tasker, inne sklepy potrzebują wyjątku (przełącznik jest w informacjach o aplikacji).
 - Prawdziwy telefon, LineageOS 24, APatch, arm64.
 - PIN pod przymusem, auto restart, wykrywanie gier, profile procesora, ukrywanie roota, gest trzema palcami,
   wspólny dźwięk, zrzuty chronionych ekranów, własny plik czcionki i emoji.

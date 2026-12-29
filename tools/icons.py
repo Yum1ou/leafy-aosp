@@ -25,7 +25,7 @@ rocket_launch pets savings school restaurant local_cafe fitness_center flight di
 medication eco local_florist key_vertical diamond celebration redeem extension code terminal newspaper book menu_book piano casino toys_fan skull
 bug_report handyman payments storefront local_fire_department ac_unit filter_vintage
 alarm battery_full battery_charging_full smart_toy screenshot_region speaker neurology account_tree radio cloud_download mobile memory hard_drive wifi wifi_2_bar wifi_1_bar keyboard content_paste
-assignment select_all content_cut""".split()
+assignment select_all content_cut first_page last_page keyboard_hide""".split()
 
 font = TTFont(sys.argv[1])
 cmap = {}

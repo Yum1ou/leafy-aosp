@@ -261,6 +261,16 @@ impl Cmd {
         }
     }
 
+    fn set_first(&mut self, n: u32) {
+        match self {
+            Cmd::Glass(c) => c.first = n,
+            Cmd::Solid(c) => c.first = n,
+            Cmd::Shadow(c) => c.first = n,
+            Cmd::Text(c) => c.first = n,
+            Cmd::Image(c) => c.first = n,
+        }
+    }
+
     pub fn vertices(&self) -> u32 {
         match self {
             Cmd::Glass(c) => c.vertices,
@@ -726,6 +736,66 @@ impl Scene {
         }
     }
 
+    /// What was recorded since `start` and goes on beyond the top or the
+    /// bottom of `page` melts away over the last `most` before it: drawn there
+    /// in thin strips, each fainter than the last. (Call it after the clip.)
+    pub fn melt_from(&mut self, start: usize, page: Rect, most: f32) {
+        const STRIPS: usize = 10;
+        if start >= self.cmds.len() {
+            return;
+        }
+        let (lo, hi) = self.cmds[start..].iter().map(Cmd::rect).filter(|r| !r.is_empty()).fold((page.y, page.bottom()), |(a, b), r| (a.min(r.y), b.max(r.bottom())));
+        // The edge of the screen cuts by itself.
+        let up = if page.y > 1.0 { (page.y - lo).min(most).round() } else { 0.0 };
+        let down = if page.bottom() < self.size.1 - 1.0 { (hi - page.bottom()).min(most).round() } else { 0.0 };
+        let (top, bottom) = (page.y.round(), page.bottom().round());
+        // Strips from the whole to nothing: where they start, how tall, how much is seen.
+        let mut strips = Vec::new();
+        for (edge, depth, way) in [(top, up, 1.0), (bottom, down, -1.0)] {
+            if depth < 2.0 {
+                continue;
+            }
+            for i in 0..STRIPS {
+                let at = |i: usize| edge + way * (depth * i as f32 / STRIPS as f32).round();
+                let (a, b) = (at(i).min(at(i + 1)), at(i).max(at(i + 1)));
+                let t = (i as f32 + 0.5) / STRIPS as f32;
+                strips.push((a, b, t * t * (3.0 - 2.0 * t)));
+            }
+        }
+        if strips.is_empty() {
+            return;
+        }
+        let (from, to) = (if up < 2.0 { f32::MIN } else { top + up }, if down < 2.0 { f32::MAX } else { bottom - down });
+        for cmd in self.cmds.split_off(start) {
+            let clip = cmd.clip().unwrap_or(cmd.rect());
+            let seen = intersect(clip, cmd.rect());
+            if seen.y >= from && seen.bottom() <= to {
+                self.cmds.push(cmd);
+                continue;
+            }
+            let (a, b) = (clip.y.max(from), clip.bottom().min(to));
+            if a < b && seen.y < to && seen.bottom() > from {
+                let mut middle = cmd;
+                *middle.clip_mut() = Some(Rect::new(clip.x, a, clip.w, b - a));
+                self.cmds.push(middle);
+            }
+            for &(a, b, k) in &strips {
+                let strip = intersect(clip, Rect::new(clip.x, a, clip.w, b - a));
+                if strip.is_empty() || intersect(strip, cmd.rect()).is_empty() {
+                    continue;
+                }
+                let mut part = cmd;
+                let (first, count) = (cmd.first() as usize, cmd.vertices() as usize);
+                part.set_first(self.vertices.len() as u32);
+                self.vertices.extend_from_within(first..(first + count).min(self.vertices.len()));
+                *part.clip_mut() = Some(strip);
+                self.cmds.push(part);
+                let n = self.cmds.len();
+                self.fade_range(n - 1, n, k);
+            }
+        }
+    }
+
     /// Scale every command recorded since `start` about `origin`, then move
     /// it by (`dx`, `dy`). Corner radii and shadow blur follow the scale;
     /// glass keeps its own blur (a material, not a size). Used for panel
@@ -915,6 +985,25 @@ mod tests {
 
     fn rect() -> Rect {
         Rect::new(10.0, 20.0, 100.0, 40.0)
+    }
+
+    #[test]
+    fn a_page_melts_only_where_it_goes_on() {
+        let page = Rect::new(0.0, 40.0, 100.0, 300.0);
+        let mut s = Scene::new();
+        s.clear(100.0, 400.0);
+        s.push_solid(Rect::new(0.0, 40.0, 100.0, 60.0), 8.0, Color::WHITE);
+        s.push_solid(Rect::new(0.0, 280.0, 100.0, 60.0), 8.0, Color::WHITE);
+        s.clip_from(0, page);
+        s.melt_from(0, page, 18.0);
+        assert_eq!(s.cmds.len(), 2, "all of it is on the page");
+        s.push_solid(Rect::new(0.0, 320.0, 100.0, 60.0), 8.0, Color::WHITE);
+        s.clip_from(0, page);
+        s.melt_from(0, page, 18.0);
+        // Nothing is drawn twice and nothing is lost: strips cover the last 18.
+        let last: Vec<Rect> = s.cmds.iter().filter(|c| c.rect().y == 320.0).map(|c| intersect(c.clip().unwrap(), c.rect())).collect();
+        assert_eq!(last.iter().map(|r| r.h).sum::<f32>(), 20.0);
+        assert!(s.cmds.iter().filter(|c| c.rect().y == 40.0).count() == 1, "the top stays");
     }
 
     #[test]

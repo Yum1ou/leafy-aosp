@@ -83,6 +83,13 @@ pub struct GlassFx {
     pub saturation: f32,
 }
 
+impl GlassFx {
+    /// Nothing shows through panels.
+    pub fn solid(&self) -> bool {
+        self.blur_radius <= 0.0 || self.opacity_mul >= 1.79
+    }
+}
+
 impl Default for GlassFx {
     fn default() -> Self {
         Self { blur_radius: 16.0, passes: 1, refraction: 0.0, dispersion: 0.0, thickness: 0.0, opacity_mul: 0.79 / 0.55, border: 0.0, squircle: 4.4, noise: 0.05, brightness: 0.9, contrast: 0.9, saturation: 1.0 }

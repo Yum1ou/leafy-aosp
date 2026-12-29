@@ -31,7 +31,7 @@ public final class Face extends Drawable {
     private final RectF in = new RectF();
     private final Matrix place = new Matrix();
     private String style = "";
-    private int one = 0xffffffff, two = 0xffffffff, minute = -1;
+    private int one = 0xffffffff, two = 0xffffffff, plate = 0xffffffff, minute = -1;
     private boolean full;
     private float alpha;
     private android.graphics.Bitmap ground;
@@ -69,6 +69,7 @@ public final class Face extends Drawable {
         this.minute = minute;
         this.one = one;
         this.two = two;
+        plate = c.getColor(dark ? android.R.color.system_accent1_100 : android.R.color.system_accent1_800);
         this.full = full;
         return true;
     }
@@ -726,17 +727,17 @@ public final class Face extends Drawable {
         paint.reset();
         paint.setAntiAlias(true);
         float r = Math.min(in.width() * .4f, in.height() / 2) * .97f, x = full ? in.centerX() : in.left + r, y = in.centerY();
-        paint.setColor(0xff1b1b1d);
+        paint.setColor(plate);
         c.drawCircle(x, y, r, paint);
         for (int i = 0; i < 60; i++) {
             double a = Math.PI * i / 30;
-            paint.setColor(i % 5 == 0 ? 0xffffffff : 0x66ffffff);
+            paint.setColor(i % 5 == 0 ? one : thin(one, .4f));
             c.drawCircle(x + (float) Math.sin(a) * r * .88f, y - (float) Math.cos(a) * r * .88f, r * (i % 5 == 0 ? .02f : .011f), paint);
         }
         paint.setStrokeCap(Paint.Cap.ROUND);
-        hand(c, x, y, minute / 720f, r * .42f, r * .1f, 0xffffffff);
-        hand(c, x, y, minute % 60 / 60f, r * .7f, r * .1f, 0xff8f8f94);
-        paint.setColor(0xffd71921);
+        hand(c, x, y, minute / 720f, r * .42f, r * .1f, one);
+        hand(c, x, y, minute % 60 / 60f, r * .7f, r * .1f, (Integer) new android.animation.ArgbEvaluator().evaluate(.45f, one, plate));
+        paint.setColor(two);
         c.drawCircle(x, y, r * .075f, paint);
     }
 

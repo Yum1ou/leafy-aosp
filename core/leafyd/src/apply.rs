@@ -591,19 +591,27 @@ pub fn scope(id: &str, apps: &str) {
 const OURS: [&str; 10] = ["system", "com.android.systemui", "com.android.launcher3", "com.android.settings", "com.android.permissioncontroller", "com.android.packageinstaller", "com.android.intentresolver", "com.android.providers.contacts", "com.android.providers.media.module", "com.google.android.providers.media.module"];
 
 pub fn guests(v: &Values, old: &Values, start: bool) {
-    let now: Vec<&str> = v.list("apps.glass").filter(|a| is_package(a)).collect();
+    let some = |v: &Values| -> Vec<String> {
+        let mut all: Vec<String> = v.list("apps.glass").chain(v.list("apps.font")).filter(|a| is_package(a)).map(String::from).collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    let now = some(v);
     if start && now.is_empty() {
         return;
     }
-    let all: Vec<String> = OURS.iter().chain(&now).map(|a| format!("{a}/0")).collect();
+    let all: Vec<String> = OURS.iter().copied().chain(now.iter().map(String::as_str)).map(|a| format!("{a}/0")).collect();
     let mut args = vec!["scope", "set", "org.leafy.settings"];
     args.extend(all.iter().map(String::as_str));
     // Not through `vector`: that one keeps the user's choices away from our own hooks.
     ask(&xposed_cli(), &args);
     if !start {
-        let was: Vec<&str> = old.list("apps.glass").collect();
-        for a in now.iter().filter(|a| !was.contains(a)).chain(was.iter().filter(|a| !now.contains(a))) {
-            app("stop", a);
+        for key in ["apps.glass", "apps.font"] {
+            let (now, was): (Vec<&str>, Vec<&str>) = (v.list(key).collect(), old.list(key).collect());
+            for a in now.iter().filter(|a| !was.contains(a)).chain(was.iter().filter(|a| !now.contains(a))) {
+                app("stop", a);
+            }
         }
     }
 }

@@ -203,6 +203,9 @@ final class Notes {
 
     private static int blur() { return Math.round(Prefs.number("glass.blur", 24) * Resources.getSystem().getDisplayMetrics().density); }
 
+    /** Do cards let through what is behind them? */
+    static boolean glassy() { return blur() > 0 && Prefs.number("glass.panel_opacity", 1) < 1 && Prefs.on("glass.notes"); }
+
     /** A card of the same glass anywhere in a view of ours. */
     final class Plate {
         private final Pane pane;
@@ -218,13 +221,17 @@ final class Notes {
         void hide() { pane.hide(); }
 
         void draw(Canvas c, RectF r, float corner, boolean dark) {
+            draw(c, r, corner, v.getContext().getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50));
+        }
+
+        void draw(Canvas c, RectF r, float corner, int colour) {
             float cover = Prefs.number("glass.panel_opacity", 1);
-            boolean glass = blur() > 0 && cover < 1 && Prefs.on("glass.notes");
+            boolean glass = glassy();
             java.util.Arrays.fill(pane.eight, Prefs.on("shape.sharp") ? 0 : corner);
             pane.at.set(r);
             if (glass) x.quiet(() -> pane.under(c, blur(), r));
             else pane.hide();
-            fill.setColor(v.getContext().getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50) & 0xffffff | Math.round(255 * (glass ? cover : 1)) << 24);
+            fill.setColor(colour & 0xffffff | Math.round(255 * (glass ? cover : 1)) << 24);
             path.reset();
             path.addRoundRect(r, pane.eight, Path.Direction.CW);
             c.drawPath(path, fill);

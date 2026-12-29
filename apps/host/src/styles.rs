@@ -2,6 +2,7 @@
 //! edge, tiles that scroll, bubbles in swaying rows. The icons, the drawer
 //! and the icons' menu are the same ones.
 
+use leafy_shell::homewidgets::{self, Ctx, Kind};
 use crate::app::Ui;
 use leafy_core::i18n::t;
 use leafy_core::layout::Rect;
@@ -56,6 +57,9 @@ pub enum Hit {
 const HOLD: Duration = Duration::from_millis(420);
 /// Side of a tile in cells: small, medium, wide.
 const SIZES: [(usize, usize); 3] = [(1, 1), (2, 2), (4, 2)];
+
+/// How high the clock is, in dp.
+const CLOCK: f32 = 156.0;
 
 #[derive(Default)]
 pub struct Board {
@@ -235,26 +239,27 @@ impl Board {
         }
     }
 
-    pub fn paint(&mut self, ui: &mut Ui, area: Rect, apps: &AppIndex, icons: &mut IconCache, dock: &[String], size: f32, labels: bool, clock: (&str, &str)) {
+    pub fn paint(&mut self, ui: &mut Ui, area: Rect, apps: &AppIndex, icons: &mut IconCache, dock: &[String], size: f32, labels: bool, clock: &Ctx, weight: leafy_core::config::IconWeight) {
         self.hits.clear();
         let screen = Rect::new(0.0, 0.0, ui.scene.size.0, ui.scene.size.1);
         match self.style {
-            Style::List => self.list(ui, area, screen, apps, icons, dock, size, clock),
-            Style::Tiles => self.tiled(ui, area, apps, icons, size, labels, clock),
+            Style::List => self.list(ui, area, screen, apps, icons, dock, size, clock, weight),
+            Style::Tiles => self.tiled(ui, area, apps, icons, size, labels, clock, weight),
             Style::Bubbles => self.bubbles(ui, area, apps, icons, size, labels),
             _ => {}
         }
         self.scroll = self.scroll.min(self.most + 200.0);
     }
 
-    fn head(&self, ui: &mut Ui, x: f32, y: f32, clock: (&str, &str)) {
+    fn head(&self, ui: &mut Ui, x: f32, y: f32, clock: &Ctx, weight: leafy_core::config::IconWeight) {
         let s = ui.scale;
-        say(ui, clock.0, BOLD, 64.0 * s, x, y + 60.0 * s, Color::WHITE);
-        say(ui, clock.1, MEDIUM, 16.0 * s, x + 3.0 * s, y + 88.0 * s, Color::WHITE.with_alpha(0.85));
+        // The very widget of the other home screens, with the lock screen's face.
+        let r = Rect::new(x, y, ui.scene.size.0 - 2.0 * x, CLOCK * s);
+        homewidgets::paint(Kind::Clock, r, clock, ui.theme, ui.text, ui.quads, ui.scene, s, weight);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn list(&mut self, ui: &mut Ui, area: Rect, screen: Rect, apps: &AppIndex, icons: &mut IconCache, dock: &[String], size: f32, clock: (&str, &str)) {
+    fn list(&mut self, ui: &mut Ui, area: Rect, screen: Rect, apps: &AppIndex, icons: &mut IconCache, dock: &[String], size: f32, clock: &Ctx, weight: leafy_core::config::IconWeight) {
         let s = ui.scale;
         let deep = self.depth();
         ui.scene.push_solid(screen, 0.0, Color::BLACK.with_alpha(0.35 * deep));
@@ -262,12 +267,12 @@ impl Board {
         let at = |y: f32, scroll: f32| area.y + y - scroll;
         let favs: Vec<_> = dock.iter().filter_map(|id| apps.entries.iter().find(|e| e.id == *id)).collect();
         // The clock and the chosen few fill the first screen.
-        let h = 104.0 * s + 28.0 * s + favs.len() as f32 * row;
+        let h = (CLOCK + 24.0) * s + favs.len() as f32 * row;
         let top = ((area.h - h) * 0.42).max(24.0 * s);
-        if at(top + 104.0 * s, self.scroll) > 0.0 {
-            self.head(ui, x, at(top, self.scroll), clock);
+        if at(top + CLOCK * s, self.scroll) > 0.0 {
+            self.head(ui, x, at(top, self.scroll), clock, weight);
         }
-        let mut y = top + 132.0 * s;
+        let mut y = top + (CLOCK + 24.0) * s;
         let mut line = |ui: &mut Ui, hits: &mut Vec<(Rect, Hit)>, y: f32, e: &leafy_shell::apps::AppEntry, scroll: f32| {
             let r = Rect::new(area.x, at(y, scroll), area.w - 56.0 * s, row);
             if r.bottom() < 0.0 || r.y > screen.h {
@@ -318,11 +323,11 @@ impl Board {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tiled(&mut self, ui: &mut Ui, area: Rect, apps: &AppIndex, icons: &mut IconCache, size: f32, labels: bool, clock: (&str, &str)) {
+    fn tiled(&mut self, ui: &mut Ui, area: Rect, apps: &AppIndex, icons: &mut IconCache, size: f32, labels: bool, clock: &Ctx, weight: leafy_core::config::IconWeight) {
         let s = ui.scale;
-        let (pad, gap, top) = (16.0 * s, 8.0 * s, 128.0 * s);
+        let (pad, gap, top) = (16.0 * s, 8.0 * s, (CLOCK + 20.0) * s);
         let cell = (area.w - 2.0 * pad - 3.0 * gap) / 4.0;
-        self.head(ui, area.x + pad + 8.0 * s, area.y + 12.0 * s - self.scroll, clock);
+        self.head(ui, area.x + pad, area.y + 12.0 * s - self.scroll, clock, weight);
         let (at, rows) = pack(self.tiles.iter().map(|t| t.1));
         let glass = ui.theme.panel_glass(ui.theme.roles.container, 0.85);
         for (i, (id, kind)) in self.tiles.iter().enumerate() {
@@ -334,12 +339,23 @@ impl Board {
                 continue;
             }
             let from = ui.scene.cmds.len();
+            // Big ones of those that have something to say, say it.
+            let live = match id.split('/').next() {
+                Some("org.leafy.calendar") if *kind > 0 => Some(Kind::Date),
+                Some("org.leafy.clock") if *kind > 0 => Some(Kind::Analog),
+                Some("org.leafy.music") if *kind > 0 && clock.media.is_some() => Some(Kind::Media),
+                _ => None,
+            };
+            if let Some(k) = live {
+                homewidgets::paint(k, r, clock, ui.theme, ui.text, ui.quads, ui.scene, s, weight);
+            } else {
             ui.scene.push_glass(r, (if *kind == 0 { 20.0 } else { 26.0 }) * s, glass);
             let d = (if *kind == 0 { cell * 0.62 } else { 58.0 * s }) * size.min(1.3);
             icon(ui, icons, &e.icon, Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d));
             if *kind > 0 && labels {
                 let name = ui.text.fit(&e.name, MEDIUM, 13.0 * s, r.w - 28.0 * s);
                 say(ui, &name, MEDIUM, 13.0 * s, r.x + 14.0 * s, r.bottom() - 13.0 * s, ui.theme.roles.on_surface);
+            }
             }
             self.hits.push((r, Hit::App(id.clone())));
             if self.edit == Some(i) {

@@ -208,6 +208,12 @@ fn open(name: &str, file: Option<PathBuf>) -> Option<Box<dyn app::App>> {
                     None
                 }
                 "sort" => Some(Box::new(swipe::Swipe::new())),
+                // Java asks who it is, and says "vaulted".
+                "vault" => {
+                    sys::call("vault");
+                    None
+                }
+                "vaulted" => Some(Box::new(gallery::Gallery::vault())),
                 "edit" | "retouch" => Some(Box::new(retouch::Retouch::new(std::path::Path::new(arg), what == "retouch"))),
                 "share" => {
                     sys::call_text("shareThis", arg);

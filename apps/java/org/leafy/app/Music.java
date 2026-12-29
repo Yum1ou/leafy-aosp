@@ -263,9 +263,51 @@ final class Music extends Part {
             plain = new ArrayList<>(queue);
             if (queue.isEmpty()) return;
             Long first = queue.remove(at);
-            Collections.shuffle(queue);
+            fair();
             queue.add(0, first);
             at = 0;
+        }
+
+        /** Shuffled as one would by hand: favourites a bit sooner, what played lately and what was
+         *  skipped later, and hardly ever the same artist or album twice in a row. */
+        private void fair() {
+            List<String> lately = List.of(kept.getString("lately", "").split(" ")), skipped = List.of(kept.getString("skipped", "").split(" "));
+            java.util.Set<String> liked = java.util.Set.of(java.util.Arrays.stream(loved().split(" ")).distinct().toArray(String[]::new));
+            // In a short list everything played lately.
+            List<String> recent = lately.subList(Math.max(0, lately.size() - Math.min(60, queue.size() / 3)), lately.size());
+            java.util.Map<Long, Double> turn = new java.util.HashMap<>();
+            for (Long id : queue) {
+                String s = String.valueOf(id);
+                double weight = (liked.contains(s) ? 1.6 : 1) * (recent.contains(s) ? .2 : 1) * (skipped.contains(s) ? .5 : 1);
+                turn.put(id, -Math.log(1 - Math.random()) / weight);
+            }
+            queue.sort(java.util.Comparator.comparing(turn::get));
+            java.util.Map<Long, String[]> who = new java.util.HashMap<>();
+            if (queue.stream().anyMatch(i -> i > 0)) Part.each(c, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[] {"_id", "artist", "album"}, "is_music!=0", null, null, q -> who.put(q.getLong(0), new String[] {String.valueOf(q.getString(1)), String.valueOf(q.getString(2))}));
+            java.util.LinkedList<Long> left = new java.util.LinkedList<>(queue);
+            queue.clear();
+            String[] last = {artist, album};
+            while (!left.isEmpty()) {
+                int best = 0, least = 9, i = 0;
+                for (Long id : left) {
+                    if (i >= 16 || least == 0) break;
+                    String[] w = who.get(id);
+                    int same = w == null ? 0 : (w[0].equals(last[0]) ? 2 : 0) + (w[1].equals(last[1]) ? 1 : 0);
+                    if (same < least) { least = same; best = i; }
+                    i++;
+                }
+                Long id = left.remove(best);
+                last = who.getOrDefault(id, new String[] {"", ""});
+                queue.add(id);
+            }
+        }
+
+        /** Keeps the last hundred of them. */
+        private void note(String list, long id) {
+            List<String> all = new ArrayList<>(List.of(kept.getString(list, "").split(" ")));
+            all.removeIf(s -> s.isEmpty() || s.equals(String.valueOf(id)));
+            all.add(String.valueOf(id));
+            kept.edit().putString(list, String.join(" ", all.subList(Math.max(0, all.size() - 100), all.size()))).apply();
         }
 
         void shuffle() {
@@ -331,6 +373,8 @@ final class Music extends Part {
 
         void step(int by, boolean asked) {
             if (queue.isEmpty()) return;
+            if (asked && by > 0 && want && position() < 30_000) note("skipped", queue.get(at));
+            else if (position() > 30_000) note("lately", queue.get(at));
             int n = at + by;
             if (n >= queue.size() || n < 0) {
                 if (repeat == 0 && !asked) { want = false; from = 0; at = 0; load(); return; }
@@ -402,6 +446,7 @@ final class Music extends Part {
                     // The next one is playing already, without a gap.
                     drop(now);
                     now = then;
+                    note("lately", queue.get(at));
                     at = thenAt;
                     then = null;
                     thenAt = -1;
@@ -470,6 +515,7 @@ final class Music extends Part {
             long whole = Math.max(200, Math.min(over, left)), since = android.os.SystemClock.uptimeMillis();
             leaving = now;
             now = then;
+            note("lately", queue.get(at));
             at = thenAt;
             then = null;
             thenAt = -1;

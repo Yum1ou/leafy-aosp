@@ -96,6 +96,15 @@ impl Layout {
         (c >= 0 && r >= 0 && c < self.cols as i32 && r < self.rows as i32).then_some((c as u8, r as u8))
     }
 
+    /// Where a widget is drawn in its cells `r`: level with the icons beside
+    /// it, from the top of the first to the bottom of the last, not of its name.
+    pub fn block(&self, r: Rect, scale: f32) -> Rect {
+        let cell = Rect::new(0.0, 0.0, self.cell_w, self.cell_h);
+        let icon = self.icon_rect(cell, scale);
+        let (top, end) = (icon.y, cell.h - icon.bottom());
+        Rect::new(r.x + 6.0 * scale, r.y + top, (r.w - 12.0 * scale).max(0.0), (r.h - top - end).max(0.0))
+    }
+
     /// Where an icon is drawn in its cell (label under it).
     pub fn icon_rect(&self, cell: Rect, scale: f32) -> Rect {
         let label = self.label * scale;
@@ -496,7 +505,7 @@ impl Home {
 
     /// The resize handles of a widget: touch areas at its edges' middles.
     pub fn handles(l: &Layout, it: &Item, scale: f32) -> [(Rect, Edge); 4] {
-        handle_rects(inset(Self::item_rect(l, it), scale), scale)
+        handle_rects(l.block(Self::item_rect(l, it), scale), scale)
     }
 
     /// The new block for a resize with the finger at (`x`, `y`), snapped to
@@ -599,8 +608,8 @@ impl Home {
             return Rect::new(r.x + k - d * 0.5, r.y + k - d * 0.5, d, d);
         }
         if widget(item).is_some() {
-            let r = Self::item_rect(l, item);
-            return Rect::new(r.x + 4.0 * scale, r.y + 4.0 * scale, d, d);
+            let r = l.block(Self::item_rect(l, item), scale);
+            return Rect::new(r.x - 2.0 * scale, r.y - 2.0 * scale, d, d);
         }
         let icon = l.icon_rect(l.cell(item.col, item.row), scale);
         Rect::new(icon.x - d * 0.3, icon.y - d * 0.3, d, d)
@@ -1018,7 +1027,7 @@ impl Home {
         }
         match p.item {
             Some(i) if !self.editing => match (widget(&self.items[i]), self.layout) {
-                (Some(k), Some(l)) => match crate::homewidgets::hit(k, inset(Self::item_rect(&l, &self.items[i]), scale), scale, x, y) {
+                (Some(k), Some(l)) => match crate::homewidgets::hit(k, l.block(Self::item_rect(&l, &self.items[i]), scale), scale, x, y) {
                     crate::homewidgets::Hit::None => Event::None,
                     h => Event::Widget(h),
                 },
@@ -1117,7 +1126,7 @@ impl Home {
                     let ph = self.phase * 1.7 + i as f32 * 1.37;
                     r = Rect::new(r.x + (ph * 0.7).sin() * 0.8 * scale * et, r.y + ph.sin() * 1.6 * scale * et, r.w, r.h);
                 }
-                let ir = inset(r, scale);
+                let ir = l.block(r, scale);
                 if let Some(f) = &it.folder {
                     // (Under its own open panel it would be there twice.)
                     if self.folder.as_ref() != Some(&it.id) || self.folder_t < 0.999 {
@@ -1188,9 +1197,9 @@ impl Home {
                 let row = ((tly - l.grid.y) / l.cell_h).round().clamp(0.0, (l.rows - h.min(l.rows)) as f32) as u8;
                 if self.area_free(&l, col, row, w, h, Some(d.idx)) {
                     let c = l.cell(col, row);
-                    scene.push_solid(Rect::new(c.x + 4.0 * scale, c.y + 4.0 * scale, r0.w - 8.0 * scale, r0.h - 8.0 * scale), 28.0 * scale, Color::WHITE.with_alpha(0.16));
+                    scene.push_solid(l.block(Rect::new(c.x, c.y, r0.w, r0.h), scale), 28.0 * scale, Color::WHITE.with_alpha(0.16));
                 }
-                let r = Rect::new(tlx + 6.0 * scale, tly + 6.0 * scale, r0.w - 12.0 * scale, r0.h - 12.0 * scale);
+                let r = l.block(Rect::new(tlx, tly, r0.w, r0.h), scale);
                 if widget(&self.items[d.idx]).is_some() {
                     scene.push_shadow_off(r, 10.0 * scale, 28.0 * scale, Color::BLACK.with_alpha(0.25), 24.0 * scale);
                 }
@@ -1302,10 +1311,6 @@ impl Home {
 }
 
 /// A widget is drawn a little inside its cells.
-fn inset(r: Rect, scale: f32) -> Rect {
-    Rect::new(r.x + 6.0 * scale, r.y + 6.0 * scale, (r.w - 12.0 * scale).max(0.0), (r.h - 12.0 * scale).max(0.0))
-}
-
 /// Touch areas of the resize handles of a widget drawn at `r`.
 fn handle_rects(r: Rect, scale: f32) -> [(Rect, Edge); 4] {
     let d = 44.0 * scale;

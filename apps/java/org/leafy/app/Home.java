@@ -219,7 +219,25 @@ public final class Home extends MainActivity {
     }
 
     @Override protected void onStart() { super.onStart(); started = android.os.SystemClock.uptimeMillis(); guests.listen(true); }
-    @Override protected void onStop() { guests.listen(false); super.onStop(); }
+    @Override protected void onStop() { guests.listen(false); news("left"); super.onStop(); }
+
+    /** The finger, the face or the PIN, then the apps that are nowhere to be seen. */
+    void secret() {
+        runOnUiThread(() -> {
+            Runnable show = () -> {
+                // Asked once is enough for the one that is opened from there.
+                for (String p : Look.settings(this).getString("home.secret", "").trim().split("[ ,]+")) sendBroadcast(new Intent("org.leafy.UNLOCKED").setPackage("android").putExtra("app", p).addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                news("secret");
+            };
+            if (!getSystemService(android.app.KeyguardManager.class).isDeviceSecure()) { show.run(); return; }
+            boolean pl = java.util.Locale.getDefault().getLanguage().equals("pl");
+            new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle(pl ? "Ukryte aplikacje" : "Hidden apps").setConfirmationRequired(false)
+                .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+                .authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { show.run(); }
+                });
+        });
+    }
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
@@ -530,6 +548,7 @@ public final class Home extends MainActivity {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             p.setColor(plate);
             c.drawPath(Look.shape(w[1], d), p);
+            if (w[5].startsWith("pic:")) { p.setColor(Color.BLACK); c.drawPath(Look.shape(w[1], d), p); }
             if (w[5].startsWith("sign:")) {
                 p.setColor(tint);
                 p.setTextSize(d * .54f * sign);
@@ -579,6 +598,7 @@ public final class Home extends MainActivity {
                 for (Drawable l : new Drawable[] {a.getBackground(), a.getForeground()}) {
                     if (l == null) continue;
                     l.setBounds(l == a.getForeground() ? scaled(wide, sign) : wide);
+                    if (l == a.getBackground()) l.mutate().setAlpha(Color.alpha(plate));
                     l.draw(i);
                 }
             }

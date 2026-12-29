@@ -135,6 +135,29 @@ fn warning(a: &str) -> (u8, &'static str) {
     }
 }
 
+/// What the look inside a file found (`Virus.java`): points and why.
+fn signs(t: &str) -> (u32, Vec<&'static str>) {
+    let mut w = t.split(' ');
+    let n = w.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let why = w.filter_map(|s| {
+        Some(match s {
+            "eyes_sms" => l("It can see the screen, tap for you and read codes from messages: that is how accounts are emptied", "Może widzieć ekran, klikać za ciebie i czytać kody z SMS-ów: tak opróżnia się konta"),
+            "eyes_install" => l("It can see the screen, tap for you and install other apps", "Może widzieć ekran, klikać za ciebie i instalować inne aplikacje"),
+            "eyes_admin" => l("It can make itself hard to remove", "Może utrudnić swoje usunięcie"),
+            "sms_net" => l("It reads messages though it is no app for messages, and it has the internet", "Czyta SMS-y, choć nie jest aplikacją do wiadomości, i ma internet"),
+            "no_icon" => l("It will have no icon, so it is easy to forget it is there", "Nie będzie mieć ikony, więc łatwo zapomnieć, że jest"),
+            "old_way" => l("It pretends to be very old, to get its permissions without asking", "Udaje bardzo starą, żeby dostać uprawnienia bez pytania"),
+            "two_ends" => l("The file's name pretends it is a document or a picture", "Nazwa pliku udaje dokument albo zdjęcie"),
+            "pretends" => l("It bears the name of a known app or an update, but it is not that", "Nazywa się jak znana aplikacja albo aktualizacja, ale nią nie jest"),
+            "packed" => l("Its real code is hidden", "Jej prawdziwy kod jest ukryty"),
+            "carries" => l("It carries another app or code inside", "Ma w środku drugą aplikację albo kod"),
+            "broken" => l("The file is built so that it is hard to check", "Plik jest zbudowany tak, by trudno go było sprawdzić"),
+            _ => return None,
+        })
+    }).collect();
+    (n, why)
+}
+
 /// 0 safe, 1 fair, 2 careful, 3 risky — and why, the worst first.
 fn risk(perms: &[String], anti: &[String], target: i32) -> (u8, Vec<(u8, &'static str)>) {
     let mut why: Vec<(u8, &'static str)> = anti.iter().map(|a| warning(a)).collect();
@@ -281,6 +304,7 @@ struct Given {
     /// A module for root: who made it and what it says.
     author: String,
     about: String,
+    signs: String,
 }
 
 pub struct Store {
@@ -1541,11 +1565,18 @@ impl Store {
         } else if a.code < a.old_code {
             warn.push(l("Older than the installed one. Remove that one first.", "Starsza niż zainstalowana. Najpierw usuń tamtą."));
         }
+        let (points, seen) = signs(&a.signs);
+        let virus = points >= 4;
+        let found = format!("{} {}", if virus { l("This looks like a virus. Do not install it unless you are sure who made it.", "To wygląda jak wirus. Nie instaluj, jeśli nie masz pewności, kto to zrobił.") } else { l("Something here is unusual, though good apps have it too.", "Coś tu jest nietypowe, choć zdarza się też dobrym aplikacjom.") },
+            seen.iter().map(|t| format!("{t}.")).collect::<Vec<_>>().join(" "));
+        if points >= 2 {
+            warn.push(&found);
+        }
         if !self.note.is_empty() {
             warn.push(&self.note);
         }
         for w in warn {
-            let lines = leafy_shell::notify::wrap_lines(ui.text, w, REGULAR, 14.0 * s, list.w - 64.0 * s, 4);
+            let lines = leafy_shell::notify::wrap_lines(ui.text, w, REGULAR, 14.0 * s, list.w - 64.0 * s, 12);
             let r = Rect::new(list.x, y, list.w, lines.len() as f32 * 20.0 * s + 22.0 * s);
             ui::pane(ui.scene, ui.theme, r, Corners::uniform(20.0 * s), c.error_container);
             ui::icon(ui, Rect::new(r.x + 8.0 * s, r.y, 36.0 * s, r.h), g::WARNING, 21.0, c.on_error_container);
@@ -1580,6 +1611,14 @@ impl Store {
             self.hits.add(r, Hit::Run(a.id));
         } else if self.doing.contains_key("given") {
             self.wavy(ui, r, None, l("Installing…", "Instaluję…"));
+        } else if virus && a.same && a.code >= a.old_code {
+            // Leaving is the big one; going on is there, but asks to be meant.
+            let half = (r.w - 8.0 * s) * 0.5;
+            let (stay, go) = (Rect::new(r.x, r.y, half, r.h), Rect::new(r.x + half + 8.0 * s, r.y, half, r.h));
+            ui::pill_button(ui, "anyway", stay, None, l("Install anyway", "Mimo to zainstaluj"), false);
+            self.hits.add(stay, Hit::Install);
+            key(ui, "leave", go, l("Do not install", "Nie instaluj"), true);
+            self.hits.add(go, Hit::Leave);
         } else if a.same && a.code >= a.old_code {
             key(ui, "install", r, if a.old.is_empty() { l("Install", "Zainstaluj") } else { l("Update", "Zaktualizuj") }, true);
             self.hits.add(r, Hit::Install);
@@ -2055,7 +2094,7 @@ impl App for Store {
                 self.pics.have.remove("app");
                 self.given_done = false;
                 self.given = Some(Some(if f.len() > 9 {
-                    Given { id: f[0].into(), name: f[1].into(), version: f[2].into(), code: n(3), size: n(4), target: n(5) as i32, perms: f[6].split(' ').filter(|p| !p.is_empty()).map(str::to_string).collect(), old: f[7].into(), old_code: n(8), same: f[9] == "1", author: f.get(10).unwrap_or(&"").to_string(), about: f.get(11).unwrap_or(&"").to_string() }
+                    Given { id: f[0].into(), name: f[1].into(), version: f[2].into(), code: n(3), size: n(4), target: n(5) as i32, perms: f[6].split(' ').filter(|p| !p.is_empty()).map(str::to_string).collect(), old: f[7].into(), old_code: n(8), same: f[9] == "1", author: f.get(10).unwrap_or(&"").to_string(), about: f.get(11).unwrap_or(&"").to_string(), signs: f.get(12).unwrap_or(&"").to_string() }
                 } else {
                     Given::default()
                 }));
@@ -2107,6 +2146,13 @@ mod tests {
     #[test]
     fn versions_by_name() {
         assert!(later("2.13.0", "2.9") && later("4.3", "4.2-beta") && !later("4.3", "4.3") && !later("4.3", "4.10"));
+    }
+
+    #[test]
+    fn signs_of_a_virus() {
+        let (n, why) = signs("4 eyes_sms unknown_sign");
+        assert!(n == 4 && why.len() == 1);
+        assert_eq!(signs("").0, 0);
     }
 
     #[test]

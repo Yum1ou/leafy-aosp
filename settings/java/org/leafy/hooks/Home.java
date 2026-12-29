@@ -22,6 +22,35 @@ final class Home {
         this.cl = cl;
     }
 
+    /** A widget reaches from the top of the icons beside it to their bottom, not to the end of their names. */
+    private void level() throws Throwable {
+        Class<?> c = cl.loadClass("com.android.launcher3.deviceprofile.WorkspaceProfile"), info = cl.loadClass("com.android.launcher3.widget.LauncherAppWidgetProviderInfo");
+        java.lang.reflect.Method cell = Entry.find(c, "getCellSize"), content = Entry.find(c, "getCellHeightPx"), above = Entry.find(c, "getCellYPaddingPx"), icon = Entry.find(c, "getIconSizePx");
+        // How many cells a widget asks for stays as the app wants it.
+        ThreadLocal<Boolean> counting = new ThreadLocal<>();
+        for (var m : info.getDeclaredMethods()) if (m.getName().equals("initSpans")) {
+            x.deoptimize(m);
+            x.around(m, k -> {
+                counting.set(true);
+                try {
+                    return k.proceed();
+                } finally {
+                    counting.remove();
+                }
+            });
+        }
+        for (String[] m : new String[][] {{"ShortcutAndWidgetContainer", "measureChild"}, {"ShortcutAndWidgetContainer", "setupLp"}, {"Workspace", "getFinalPositionForDropAnimation"}, {"widget.util.WidgetSizes", "getWidgetSizePx"}})
+            for (var k : cl.loadClass("com.android.launcher3." + m[0]).getDeclaredMethods()) if (k.getName().equals(m[1])) x.deoptimize(k);
+        x.around(Entry.find(c, "getWidgetPadding"), k -> {
+            android.graphics.Rect was = (android.graphics.Rect) k.proceed();
+            if (was == null || counting.get() != null) return was;
+            Object p = k.getThisObject();
+            int high = ((android.graphics.Point) cell.invoke(p)).y, size = (Integer) icon.invoke(p), top = (Integer) above.invoke(p);
+            if (top < 0) top = Math.max(0, (high - (Integer) content.invoke(p)) / 2);
+            return size <= 0 || high < top + size ? was : new android.graphics.Rect(was.left, top, was.right, high - top - size);
+        });
+    }
+
     /** The values it starts with; at boot it may be quicker than they are. */
     void started() { made = state(); }
 
@@ -50,6 +79,7 @@ final class Home {
         x.part("recent apps", new Recent(x, cl)::install);
         x.part("glass behind recent apps", this::scrim);
         x.part("handle", this::handle);
+        x.part("widgets level with icons", this::level);
         x.part("landing in the icon", this::land);
         // Every icon is made anew: the home screen starts again, unseen behind Settings.
         Prefs.onChange(() -> {

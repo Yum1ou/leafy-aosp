@@ -16,6 +16,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageView;
 import android.widget.PopupWindow;
 import java.io.File;
@@ -30,7 +31,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     private int w, h, bottom;
     private float size = 1;
     private int strip;
-    private boolean gap = true, faces, offers, clips = true, tools, digits;
+    private boolean gap = true, faces, offers, clips = true, tools, digits, base, aim, fixes;
     /** Copied lately, the newest first: only in memory, for an hour. */
     private final java.util.ArrayList<String> past = new java.util.ArrayList<>();
     private final java.util.HashMap<String, Long> when = new java.util.HashMap<>();
@@ -51,6 +52,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
         // Only Android's own bars know of codes in messages.
         registerReceiver(codes, new android.content.IntentFilter("org.leafy.keyboard.CODE"), "android.permission.STATUS_BAR_SERVICE", null, RECEIVER_EXPORTED);
         getSystemService(android.content.ClipboardManager.class).addPrimaryClipChangedListener(clip);
+        try { getContentResolver().registerContentObserver(android.net.Uri.parse("content://org.leafy.settings/words"), false, came); } catch (RuntimeException e) { android.util.Log.w("leafy", "words: " + e); }
     }
 
     private final android.content.BroadcastReceiver codes = new android.content.BroadcastReceiver() {
@@ -117,15 +119,27 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
                 chip();
                 return;
             }
+            if (what.equals("mic")) { voice(); return; }
+            if (what.equals("keyboards")) { getSystemService(InputMethodManager.class).showInputMethodPicker(); return; }
             if (c == null) return;
+            if (what.startsWith("move ")) {
+                String[] by = what.split(" ");
+                int across = Integer.parseInt(by[1]), down = Integer.parseInt(by[2]);
+                if (across != 0) move(c, across);
+                boolean lines = (getCurrentInputEditorInfo().inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+                for (int i = 0; lines && i < Math.min(Math.abs(down), 20); i++) sendDownUpKeyEvents(down < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
+                return;
+            }
             if (what.startsWith("past ")) {
                 int i = Integer.parseInt(what.substring(5));
                 if (i < past.size()) c.commitText(past.get(i), 1);
                 return;
             }
             switch (what) {
-                case "left" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT);
-                case "right" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT);
+                case "left" -> move(c, -1);
+                case "right" -> move(c, 1);
+                case "start" -> move(c, -1_000_000);
+                case "end" -> move(c, 1_000_000);
                 case "all" -> menu(c, android.R.id.selectAll, KeyEvent.KEYCODE_A);
                 case "cut" -> menu(c, android.R.id.cut, KeyEvent.KEYCODE_X);
                 case "copy" -> menu(c, android.R.id.copy, KeyEvent.KEYCODE_C);
@@ -134,6 +148,68 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
                 case "redo" -> menu(c, android.R.id.redo, KeyEvent.KEYCODE_Y);
                 default -> {}
             }
+        });
+    }
+
+    /** The cursor, by whole signs; never out of the field. */
+    private void move(InputConnection c, int by) {
+        android.view.inputmethod.ExtractedText t = c.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
+        if (t == null || t.text == null || getCurrentInputEditorInfo().inputType == InputType.TYPE_NULL) {
+            for (int i = 0; i < Math.min(Math.abs(by), 50); i++) sendDownUpKeyEvents(by < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
+            return;
+        }
+        String s = t.text.toString();
+        int at = Math.max(0, Math.min(s.length(), by < 0 ? t.selectionStart : t.selectionEnd));
+        if (Math.abs(by) > s.length()) at = by < 0 ? 0 : s.length();
+        else {
+            android.icu.text.BreakIterator b = android.icu.text.BreakIterator.getCharacterInstance();
+            b.setText(s);
+            for (int i = 0; i < Math.abs(by); i++) {
+                int next = by < 0 ? b.preceding(at) : b.following(at);
+                if (next == android.icu.text.BreakIterator.DONE) break;
+                at = next;
+            }
+        }
+        c.setSelection(t.startOffset + at, t.startOffset + at);
+    }
+
+    /** Speaking is left to a voice keyboard: this one may not listen, and needs no microphone. */
+    private void voice() {
+        InputMethodManager m = getSystemService(InputMethodManager.class);
+        for (android.view.inputmethod.InputMethodInfo i : m.getEnabledInputMethodList()) {
+            if (i.getPackageName().equals(getPackageName())) continue;
+            for (android.view.inputmethod.InputMethodSubtype s : m.getEnabledInputMethodSubtypeList(i, true)) if ("voice".equals(s.getMode())) { switchInputMethod(i.getId(), s); return; }
+            if (speaks(i)) { switchInputMethod(i.getId()); return; }
+        }
+        boolean there = false;
+        for (android.view.inputmethod.InputMethodInfo i : m.getInputMethodList()) there |= speaks(i);
+        android.content.Intent to = there ? new android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS) : new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.elishaazaria.sayboard"));
+        boolean pl = Locale.getDefault().getLanguage().equals("pl");
+        android.widget.Toast.makeText(this, there ? pl ? "Włącz klawiaturę głosową" : "Turn the voice keyboard on" : pl ? "Pisanie głosem wymaga aplikacji, na przykład Sayboard" : "Voice typing needs an app, Sayboard for one", android.widget.Toast.LENGTH_LONG).show();
+        try { startActivity(to.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException e) { android.util.Log.w("leafy", "voice: " + e); }
+    }
+
+    private static boolean speaks(android.view.inputmethod.InputMethodInfo i) {
+        if (java.util.Set.of("com.elishaazaria.sayboard", "org.futo.voiceinput", "org.woheller69.whisper").contains(i.getPackageName())) return true;
+        for (int s = 0; s < i.getSubtypeCount(); s++) if ("voice".equals(i.getSubtypeAt(s).getMode())) return true;
+        return false;
+    }
+
+    /** {@code WAS<TAB>NOW<TAB>ELSE}: only when WAS stands before the cursor; else ELSE is typed, or one sign erased. */
+    void fix(String what) {
+        ui(() -> {
+            InputConnection c = getCurrentInputConnection();
+            if (c == null) return;
+            String[] f = what.split("\t", -1);
+            CharSequence there = c.getTextBeforeCursor(f[0].length(), 0);
+            if (f[0].isEmpty() || there == null || !f[0].contentEquals(there)) {
+                if (f[2].isEmpty()) erase(); else c.commitText(f[2], 1);
+                return;
+            }
+            c.beginBatchEdit();
+            c.deleteSurroundingText(f[0].length(), 0);
+            c.commitText(f[1], 1);
+            c.endBatchEdit();
         });
     }
 
@@ -186,7 +262,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     private boolean learns;
 
     private void tell(boolean forget) {
-        Native.file(app, "keys " + size + " " + strip + " " + (offers ? 1 : 0) + " " + (learns ? 1 : 0) + " " + (forget ? 1 : 0) + " " + (faces ? 1 : 0) + " " + (tools ? 1 : 0) + " " + (digits ? 1 : 0));
+        Native.file(app, "keys " + size + " " + strip + " " + (offers ? 1 : 0) + " " + (learns ? 1 : 0) + " " + (forget ? 1 : 0) + " " + (faces ? 1 : 0) + " " + (tools ? 1 : 0) + " " + (digits ? 1 : 0) + " " + (base ? 1 : 0) + " " + (aim ? 1 : 0) + " " + (fixes ? 1 : 0));
     }
 
     void paste() {
@@ -215,6 +291,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     public void onDestroy() {
         unregisterReceiver(codes);
         getSystemService(android.content.ClipboardManager.class).removePrimaryClipChangedListener(clip);
+        getContentResolver().unregisterContentObserver(came);
         long a = app;
         app = 0;
         if (a != 0) Native.stop(a);
@@ -311,10 +388,14 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
         boolean may = !"false".equals(set.getString("keys.learn"));
         learns = may && (e.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0;
         tools = "true".equals(set.getString("keys.tools"));
+        base = "true".equals(set.getString("keys.base"));
+        aim = "true".equals(set.getString("keys.aim"));
+        fixes = "true".equals(set.getString("keys.fix"));
         digits = "true".equals(set.getString("keys.digits")) && !name.equals("digits") && !name.equals("phone");
         strip = -1;
         recall(false);
         chip();
+        speak();
         tell(!may);
         if (keys != null) { keys.requestLayout(); keys.requestApplyInsets(); }
         int caps = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
@@ -333,9 +414,48 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
         return s == null ? "" : s.toString();
     }
 
+    private String spoken = "";
+
+    /** The phone's languages: their letters, and their words from Settings, which alone goes online. */
+    private void speak() {
+        if (app == 0) return;
+        java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>(), lists = new java.util.LinkedHashSet<>();
+        android.os.LocaleList all = getResources().getConfiguration().getLocales();
+        for (int i = 0; i < all.size(); i++) {
+            Locale l = all.get(i);
+            String code = switch (l.getLanguage()) { case "iw" -> "he"; case "in" -> "id"; case "fil" -> "tl"; case "nb", "nn" -> "no"; default -> l.getLanguage(); };
+            boolean latin = l.getScript().equalsIgnoreCase("Latn");
+            keys.add(code.equals("sr") && latin ? "hr" : code);
+            lists.add(code.equals("sr") && latin ? "sr_latn" : code.equals("pt") && l.getCountry().equals("BR") ? "pt_br" : code);
+        }
+        String say = "tongues " + String.join(",", keys) + "|" + String.join(",", lists);
+        File dir = new File(config.getParentFile(), "lists");
+        for (String l : lists) {
+            File f = new File(dir, l + ".txt");
+            if (l.equals("en") || f.exists()) continue;
+            try {
+                android.os.Bundle b = offers ? getContentResolver().call(android.net.Uri.parse("content://org.leafy.settings"), "words", l, null) : null;
+                if (b == null || !b.getBoolean("here")) continue;
+                dir.mkdirs();
+                File part = new File(dir, l + ".new");
+                try (java.io.InputStream in = getContentResolver().openInputStream(android.net.Uri.parse("content://org.leafy.settings/words/" + l)); java.io.FileOutputStream out = new java.io.FileOutputStream(part)) { in.transferTo(out); }
+                part.renameTo(f);
+                spoken = "";
+            } catch (java.io.IOException | RuntimeException e) {
+                android.util.Log.w("leafy", "words: " + e);
+            }
+        }
+        if (!say.equals(spoken)) Native.file(app, spoken = say);
+    }
+
+    private final android.database.ContentObserver came = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+        @Override public void onChange(boolean own) { speak(); }
+    };
+
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        speak();
         if (app != 0 && Look.write(this, Look.settings(this), config)) Native.look(app);
     }
 
@@ -447,6 +567,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
             // The gesture handle's own height; none when it is hidden.
             android.graphics.Insets b = i.getInsets(WindowInsets.Type.navigationBars());
             int own = gap ? b.bottom : 0;
+            if (base) own = Math.max(own, Math.round(48 * getResources().getDisplayMetrics().density));
             if (own != bottom) {
                 bottom = own;
                 requestLayout();

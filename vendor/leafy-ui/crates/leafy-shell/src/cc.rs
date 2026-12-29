@@ -466,6 +466,8 @@ pub struct ControlCenter {
     pub extras: [bool; 3],
     /// The picture of what plays, where the shell has one.
     pub cover: Option<std::sync::Arc<leafy_render::png::Image>>,
+    /// The colour most of it has: a player without glass takes its palette.
+    pub cover_seed: Option<Color>,
     /// The progress waves while it plays and lies flat while paused (0..1).
     wave: f32,
     links: Option<std::sync::mpsc::Receiver<Links>>,
@@ -545,6 +547,7 @@ impl Default for ControlCenter {
             can_seek: false,
             extras: [false; 3],
             cover: None,
+            cover_seed: None,
             wave: 0.0,
             links: None,
             links_at: None,
@@ -1899,9 +1902,16 @@ fn paint_media(
     icon_w: IconWeight,
     alpha: f32,
 ) {
+    let own = cc.cover_seed.filter(|_| !ctx.media.is_empty() && theme.fx.solid()).map(|seed| {
+        let mut t = theme.clone();
+        t.roles = leafy_core::color::scheme_from_seed(seed, theme.mode, leafy_core::color::Variant::TonalSpot);
+        t
+    });
+    let coloured = own.is_some();
+    let theme = own.as_ref().unwrap_or(theme);
     let r = &theme.roles;
     let a = |c: Color| c.with_alpha(c.a as f32 / 255.0 * alpha);
-    scene.push_solid(cell, (26.0 * s).min(cell.h * 0.5), a(off_fill(r)));
+    scene.push_solid(cell, (26.0 * s).min(cell.h * 0.5), a(if coloured { r.secondary_container } else { off_fill(r) }));
     crate::rim(scene, theme, cell, Corners::uniform((26.0 * s).min(cell.h * 0.5)), alpha);
     let (narrow, tall) = media_metrics(cell, s);
     let b = media_buttons(cell, s);

@@ -327,6 +327,11 @@ public final class Shade implements SurfaceHolder.Callback {
 
     interface Ask<T> { T get() throws Exception; }
 
+    /** Notifications that say only whose they are until somebody confirms who they are. */
+    public interface Cover { boolean covered(String app); void ask(android.content.Context c, String app); }
+    public volatile Cover cover;
+    private boolean covered(StatusBarNotification n) { return cover != null && cover.covered(n.getPackageName()); }
+
     /** What a phone cannot tell is simply off. */
     static <T> T or(T otherwise, Ask<T> a) {
         try {
@@ -637,7 +642,7 @@ public final class Shade implements SurfaceHolder.Callback {
                 if (x.containsKey(Notification.EXTRA_MEDIA_SESSION)) continue;
                 int id = ids.computeIfAbsent(key, k -> next++);
                 notes.put(id, n);
-                boolean hide = secret || locked && o.visibility == Notification.VISIBILITY_SECRET;
+                boolean veil = covered(n), hide = veil || secret || locked && o.visibility == Notification.VISIBILITY_SECRET;
                 String title = line(x.getCharSequence(Notification.EXTRA_TITLE)), body = text(o);
                 if (title.isEmpty()) {
                     title = body;
@@ -646,7 +651,7 @@ public final class Shade implements SurfaceHolder.Callback {
                 String app = or(n.getPackageName(), () -> c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(n.getPackageName(), 0)).toString());
                 StringBuilder acts = new StringBuilder();
                 if (o.actions != null && !hide) for (Notification.Action a : o.actions) acts.append(line(a.title)).append('\u001f');
-                out.append(id).append('\t').append(line(app)).append('\t').append(when(o.when)).append('\t').append(hide ? line(app) : title).append('\t').append(hide ? "" : body)
+                out.append(id).append('\t').append(line(app)).append('\t').append(when(o.when)).append('\t').append(hide ? line(app) : title).append('\t').append(veil ? c.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("pl") ? "Dotknij, aby zobaczyć" : "Tap to see it" : hide ? "" : body)
                     .append('\t').append(n.isClearable() ? 1 : 0).append('\t').append(acts).append('\n');
             }
         }
@@ -716,7 +721,7 @@ public final class Shade implements SurfaceHolder.Callback {
         Bitmap b = Bitmap.createBitmap(d, d, Bitmap.Config.ARGB_8888);
         Canvas k = new Canvas(b);
         Icon large = n.getNotification().getLargeIcon();
-        Drawable pic = large == null ? null : or(null, () -> large.loadDrawable(c));
+        Drawable pic = large == null || covered(n) ? null : or(null, () -> large.loadDrawable(c));
         if (pic != null) {
             pic.setBounds(0, 0, d, d);
             pic.draw(k);
@@ -874,6 +879,10 @@ public final class Shade implements SurfaceHolder.Callback {
             case "open" -> {
                 StatusBarNotification n = note(a[1]);
                 if (n == null) return;
+                if (covered(n) && !locked()) {
+                    main.post(() -> cover.ask(c, n.getPackageName()));
+                    return;
+                }
                 Notification o = n.getNotification();
                 PendingIntent p = o.contentIntent;
                 if (p == null) return;
@@ -901,6 +910,15 @@ public final class Shade implements SurfaceHolder.Callback {
 
     private StatusBarNotification note(String id) {
         synchronized (notes) { return notes.get(Integer.parseInt(id)); }
+    }
+
+    /** A tile pressed from elsewhere: by a button of the phone, a shake. */
+    public void press(String k) {
+        work.post(() -> or(null, () -> {
+            torchWatch();
+            tile(k);
+            return null;
+        }));
     }
 
     private void tile(String k) throws Exception {

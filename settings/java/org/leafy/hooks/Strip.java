@@ -340,14 +340,10 @@ final class Strip extends View {
         Context x = getContext();
         // (`dark` is about letters straight on the wallpaper; here they are on glass.)
         boolean night = !dark;
-        int ink = x.getColor(night ? android.R.color.system_neutral1_100 : android.R.color.system_neutral1_900);
-        int soft = x.getColor(night ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
-        int tint = x.getColor(night ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600);
-        int onTint = x.getColor(night ? android.R.color.system_accent1_800 : android.R.color.system_accent1_0);
-        int second = x.getColor(night ? android.R.color.system_accent2_700 : android.R.color.system_accent2_100);
-        int onSecond = x.getColor(night ? android.R.color.system_accent2_100 : android.R.color.system_accent2_900);
+        Ink k = Ink.of(x, night, cover);
+        int ink = k.ink(), soft = k.soft(), tint = k.tint(), onTint = k.onTint(), second = k.second(), onSecond = k.onSecond();
         RectF r = new RectF(16 * dp, y, getWidth() - 16 * dp, y + 150 * dp);
-        plate.draw(c, r, Prefs.number("shape.radius", 28) * dp, night);
+        plate.draw(c, r, Prefs.number("shape.radius", 28) * dp, k.plate());
         int[] can = extras;
         float from = r.left + 18 * dp, stop = r.right - (can[1] >= 0 ? 58 : 18) * dp;
         Bitmap b = cover;
@@ -415,14 +411,14 @@ final class Strip extends View {
         int[] signs = {SHUFFLE, PREVIOUS, playing ? PAUSE : PLAY, NEXT, can[2] == 2 ? ONE : REPEAT};
         boolean[] lit = {can[0] > 0, false, true, false, can[2] > 0};
         for (int i = 0; i < 5; i++) {
-            RectF k = keys[i];
-            if (k.isEmpty()) continue;
+            RectF key = keys[i];
+            if (key.isEmpty()) continue;
             boolean side = i == 0 || i == 4;
             paint.setColor(lit[i] ? tint : side ? second & 0xffffff | 0x80000000 : second);
             // Playing: a square with soft corners, as in the panel.
-            float corner = held == i ? k.height() * 0.28f : i == 2 && playing ? 14 * dp : k.height() / 2;
-            c.drawRoundRect(k, corner, corner, paint);
-            sign(c, signs[i], k.centerX(), k.centerY(), (side ? 20 : 26) * dp, lit[i] ? onTint : onSecond);
+            float corner = held == i ? key.height() * 0.28f : i == 2 && playing ? 14 * dp : key.height() / 2;
+            c.drawRoundRect(key, corner, corner, paint);
+            sign(c, signs[i], key.centerX(), key.centerY(), (side ? 20 : 26) * dp, lit[i] ? onTint : onSecond);
         }
         places.add(r);
         if (isShown() && getAlpha() > 0 && (playing || amp > 0.01f)) postInvalidateOnAnimation();
@@ -537,7 +533,7 @@ final class Strip extends View {
         unlock();
     }
 
-    private void unlock() {
+    static void unlock() {
         try {
             Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
             for (var m : wm.getClass().getMethods()) if (m.getName().equals("dismissKeyguard") && m.getParameterCount() == 2) m.invoke(wm, null, null);

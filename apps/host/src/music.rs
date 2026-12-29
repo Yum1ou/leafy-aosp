@@ -1344,18 +1344,18 @@ impl Music {
         // From the bottom up: pages, buttons, progress.
         let row = Rect::new(area.x + 24.0 * s, area.bottom() - 62.0 * s, area.w - 48.0 * s, 48.0 * s);
         let loved = self.loved.contains(&song.id);
-        let tools = [
-            (g::SHUFFLE, st.mixed, Hit::Shuffle),
-            (if st.repeat == 2 { g::REPEAT_ONE } else { g::REPEAT }, st.repeat > 0, Hit::Repeat),
-            (g::FAVORITE, loved, Hit::Love),
-            (g::LYRICS, self.page == Full::Lyrics, Hit::Page(Full::Lyrics)),
-            (g::QUEUE_MUSIC, self.page == Full::Queue, Hit::Page(Full::Queue)),
-        ];
-        let step = (row.w - 48.0 * s) / (tools.len() - 1) as f32;
-        for (i, (ch, on, hit)) in tools.into_iter().enumerate() {
-            let b = Rect::new(row.x + i as f32 * step, row.y, 48.0 * s, 48.0 * s);
-            ui::icon_button(ui, &format!("ft{i}"), b, ch, on, true);
-            self.hits.add(b, hit);
+        // What belongs together is one group: how it plays, and what is shown.
+        let size = 48.0 * s;
+        let repeat = if st.repeat == 2 { g::REPEAT_ONE } else { g::REPEAT };
+        for (id, right, pair) in [
+            ("fmode", false, [(g::SHUFFLE, st.mixed, Hit::Shuffle), (repeat, st.repeat > 0, Hit::Repeat)]),
+            ("fpage", true, [(g::LYRICS, self.page == Full::Lyrics, Hit::Page(Full::Lyrics)), (g::QUEUE_MUSIC, self.page == Full::Queue, Hit::Page(Full::Queue))]),
+        ] {
+            let x = if right { row.right() - ui::tools_w(ui, size, 2) } else { row.x };
+            let shown = pair.each_ref().map(|t| (t.0, "", t.1, true));
+            for (r, (_, _, hit)) in ui::tools(ui, id, x, row.y, size, &shown).into_iter().zip(pair) {
+                self.hits.add(r, hit);
+            }
         }
         let keys = Rect::new(row.x, row.y - 96.0 * s, row.w, 76.0 * s);
         // The one in the middle grows while it is held; its neighbours give way.
@@ -1391,15 +1391,27 @@ impl Music {
         ui::label(ui, &a, REGULAR, 12.5, bar.x, bar.bottom() + 10.0 * s, c.on_surface_variant, area);
         let w = kit::text_width(ui, &b, REGULAR, 12.5);
         ui::label(ui, &b, REGULAR, 12.5, bar.right() - w, bar.bottom() + 10.0 * s, c.on_surface_variant, area);
-        ui::label_centered(ui, &self.sound.clone(), REGULAR, 11.5, Rect::new(bar.x, bar.bottom() + 1.0 * s, bar.w, 18.0 * s), c.on_surface_variant.with_alpha(0.75));
+        // The desktop player's tags: the quality, and that nothing changes the sound on its way.
+        let (how, exact) = match self.sound.strip_suffix(" · bit-perfect") {
+            Some(t) => (t, true),
+            None => (self.sound.as_str(), false),
+        };
+        let how = ui::fit(ui, &how.replace(" · ", "  "), BOLD, 12.0, row.w - 18.0 * s);
+        let how_w = if how.is_empty() { 0.0 } else { kit::text_width(ui, &how, BOLD, 12.0) + 18.0 * s };
+        let pure = "Bit-perfect";
+        let pure_w = if exact { kit::text_width(ui, pure, BOLD, 12.0) + 36.0 * s } else { 0.0 };
+        let beside = how_w + 6.0 * s + pure_w <= row.w;
+        let tags_h = if how.is_empty() { 0.0 } else if exact && !beside { 58.0 * s } else { 28.0 * s };
 
         // The cover flies between its two places.
         let small = ui.fx.mix("fsmall", (self.page != Full::Cover) as u8 as f32);
         let ease = small * small * (3.0 - 2.0 * small);
         let room = bar.y - head.bottom();
-        let side = (area.w - 48.0 * s).min(room - 92.0 * s).max(60.0 * s);
+        let side = (area.w - 48.0 * s).min(room - 92.0 * s - tags_h).max(60.0 * s);
         let to = Rect::new(head.x + 66.0 * s, head.y + 7.0 * s, 44.0 * s, 44.0 * s);
-        let from = Rect::new(area.x + (area.w - side) * 0.5, head.bottom() + (room - 88.0 * s - side) * 0.5, side, side);
+        // The title stands right over the progress; the cover in the middle of what is left.
+        let title = bar.y - 56.0 * s - tags_h;
+        let from = Rect::new(area.x + (area.w - side) * 0.5, head.bottom() + (title - 18.0 * s - head.bottom() - side).max(0.0) * 0.5, side, side);
         let mix = |a: f32, b: f32| a + (b - a) * ease;
         let k = 1.0 - 0.06 * ui.fx.mix("fplay", !st.playing as u8 as f32) * (1.0 - ease);
         let art = ui::scaled(Rect::new(mix(from.x, to.x), mix(from.y, to.y), mix(from.w, to.w), mix(from.h, to.h)), k);
@@ -1417,11 +1429,30 @@ impl Music {
         }
         if small < 0.99 {
             let at = ui.scene.cmds.len();
-            let y = from.bottom() + 34.0 * s;
-            let t = ui::fit(ui, &song.title, BOLD, 24.0, row.w);
+            let y = title;
+            // The heart stands across from the title.
+            let heart = Rect::new(row.right() - size, y + 14.0 * s - size * 0.5, size, size);
+            let wide = row.w - size - 14.0 * s;
+            let t = ui::fit(ui, &song.title, BOLD, 24.0, wide);
             ui::label(ui, &t, BOLD, 24.0, row.x, y, c.on_surface, area);
-            let t = ui::fit(ui, &song.artist, REGULAR, 16.0, row.w);
+            ui::icon_button(ui, "flove", heart, g::FAVORITE, loved, true);
+            if small < 0.5 {
+                self.hits.add(heart, Hit::Love);
+            }
+            let t = ui::fit(ui, &song.artist, REGULAR, 16.0, wide);
             ui::label(ui, &t, REGULAR, 16.0, row.x, y + 28.0 * s, c.on_surface_variant, area);
+            if !how.is_empty() {
+                let tag = Rect::new(row.x, y + 46.0 * s, how_w, 24.0 * s);
+                ui.scene.push_solid(tag, tag.h * 0.3, c.primary.with_alpha(0.16));
+                ui::label_centered(ui, &how, BOLD, 12.0, tag, c.primary);
+                if exact {
+                    let (x, y) = if beside { (tag.right() + 6.0 * s, tag.y) } else { (tag.x, tag.bottom() + 6.0 * s) };
+                    let tag = Rect::new(x, y, pure_w, tag.h);
+                    ui.scene.push_solid(tag, tag.h * 0.3, c.primary);
+                    ui::icon(ui, Rect::new(x + 7.0 * s, y, 16.0 * s, tag.h), g::CHECK, 14.0, c.on_primary);
+                    ui::label(ui, pure, BOLD, 12.0, x + 27.0 * s, y + tag.h * 0.5, c.on_primary, area);
+                }
+            }
             ui.scene.fade_from(at, (1.0 - small * 2.0).max(0.0));
         }
         if small > 0.01 {
