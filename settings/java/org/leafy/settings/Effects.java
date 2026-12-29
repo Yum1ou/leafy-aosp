@@ -24,6 +24,11 @@ final class Effects {
           vec2 uv = q / (u_pic_size * k) + .5;
           return LOOK(uv);
         }
+        // The same, already blurred.
+        vec3 pic(vec2 p, float level) {
+          vec2 q = (p - .5 * u_size) / 1.05 + u_tilt * u_size.x * .022;
+          return SOFTER(q / (u_pic_size * max(u_size.x / u_pic_size.x, u_size.y / u_pic_size.y)) + .5, level);
+        }
         // Where fingers touched, rings run outwards and bend what is under them.
         vec2 rings(vec2 p) {
           vec2 off = vec2(0);
@@ -49,10 +54,61 @@ final class Effects {
         }
         """;
 
+    /** The desktop's own effects, from its own files: drawn over the picture, or the picture drawn another way. */
+    static String desktop(android.content.Context c, String kind) {
+        for (String file : new String[] {"wallfx", "walllook"}) try (var in = c.getAssets().open(file + ".glsl")) {
+            String[] all = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n//@ ");
+            for (int i = 1; i < all.length; i++) {
+                int cut = all[i].indexOf('\n');
+                if (!all[i].substring(0, cut).trim().equals(kind)) continue;
+                boolean over = file.equals("wallfx");
+                StringBuilder b = new StringBuilder(DESK);
+                b.append(over ? "#define R (vec2(u_size.x / u_size.y, 1.) * 1080.)\n#define u_ptr " + (kind.equals("warp") ? "(vec2(u_size.x / u_size.y, 1.) * 540.)" : "vec2(-9999.)") + "\n" : "#define R (vec2(u_size.x / u_size.y, 1.) * 1080.)\n#define u_ptr (R * vec2(.5, .42))\n");
+                for (String l : all[0].split("\n")) if (!l.matches("(#|//|uniform|varying|precision|vec3 at\\(|vec2 R;).*")) b.append(l).append('\n');
+                String body = all[i].substring(cut + 1);
+                // Its own drawing takes the screen's size as an argument of the same name.
+                if (over) b.append("#undef R\n").append(body).append("\nvec3 fx(vec2 p) { vec2 S = vec2(u_size.x / u_size.y, 1.) * 1080.; vec4 o = fx_").append(kind).append("(p / u_size * S, S) * u_k; return pic(p) * (1. - clamp(o.a, 0., 1.)) + o.rgb; }\n");
+                else b.append(body).append("\nvec3 fx(vec2 p) { return mix(pic(p), look(p / u_size), min(u_k, 1.)); }\n");
+                return b.append("void main() { vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y); vec3 a = pic(p); frag = vec4(clamp(a + (fx(p) - a) * u_gain, 0., 1.), 1); }\n").toString();
+            }
+        } catch (java.io.IOException e) {
+            android.util.Log.w("leafy", "effects", e);
+        }
+        return null;
+    }
+
+    private static final String DESK = """
+        #version 300 es
+        precision highp float;
+        uniform sampler2D u_pic;
+        uniform vec2 u_size, u_pic_size, u_tilt, u_loud;
+        uniform float u_time, u_amount, u_gain;
+        uniform vec3 u_hue[3];
+        out vec4 frag;
+        #define texture2D texture
+        #define u_acc u_hue[0]
+        #define u_acc2 u_hue[2]
+        #define u_ink vec3(1.)
+        #define u_beat u_loud.x
+        #define u_k clamp(u_amount * 1.8, 0., 1.4)
+        #define u_slow u_ptr
+        #define u_clock vec4(0.)
+        #define u_tail0 vec4(-9999.)
+        #define u_tail1 vec4(-9999.)
+        #define u_lo mix(vec4(u_loud.x), vec4(u_loud.y), vec4(0., .14, .28, .42))
+        #define u_hi mix(vec4(u_loud.x), vec4(u_loud.y), vec4(.57, .71, .85, 1.))
+        vec3 pic(vec2 p) {
+          vec2 q = (p - .5 * u_size) / 1.05 + u_tilt * u_size.x * .022;
+          float k = max(u_size.x / u_pic_size.x, u_size.y / u_pic_size.y);
+          return texture(u_pic, q / (u_pic_size * k) + .5).rgb;
+        }
+        vec3 at(vec2 uv) { return pic(clamp(uv, 0., 1.) * u_size); }
+        """;
+
     static String text(String kind) {
         boolean film = kind.equals("film");
         String head = "#version 300 es\n" + (film ? "#extension GL_OES_EGL_image_external_essl3 : require\n" : "") + "precision highp float;\n"
-            + (film ? "uniform samplerExternalOES u_pic; uniform mat4 u_turn;\n#define LOOK(uv) texture(u_pic, (u_turn * vec4(uv.x, 1. - uv.y, 0., 1.)).xy).rgb\n" : "uniform sampler2D u_pic;\n#define LOOK(uv) texture(u_pic, uv).rgb\n");
+            + (film ? "uniform samplerExternalOES u_pic; uniform mat4 u_turn;\n#define LOOK(uv) texture(u_pic, (u_turn * vec4(uv.x, 1. - uv.y, 0., 1.)).xy).rgb\n#define SOFTER(uv, l) LOOK((uv))\n" : "uniform sampler2D u_pic;\n#define LOOK(uv) texture(u_pic, uv).rgb\n#define SOFTER(uv, l) textureLod(u_pic, uv, l).rgb\n");
         String body = switch (kind) {
             // Flakes in layers, the near ones large and soft.
             case "snow" -> """
@@ -110,6 +166,33 @@ final class Effects {
                   return col + light * m * .55 + th;
                 }""";
             // Material's soft shapes, turning as they float.
+            // The same shapes without glass.
+            case "soft" -> """
+                vec3 fx(vec2 p) {
+                  vec3 c = pic(p + rings(p));
+                  int n = int(4. + u_amount * 10.);
+                  for (int i = 0; i < 14; i++) {
+                    if (i >= n) break;
+                    float f = float(i); vec2 r = hash2(vec2(f, 3.)), v = hash2(vec2(f, 9.));
+                    float size = u_size.x * mix(.12, .34, hash(vec2(f, 5.))) * (1. + u_loud.x * .3);
+                    vec2 way = r * (u_size + 4. * size) + vec2(sin(u_time * .13 * (1. + v.x) + f), cos(u_time * .11 * (1. + v.y) + f * 2.)) * u_size.x * .16;
+                    way.y -= u_time * u_size.y * .012 * (1. + v.x);
+                    vec2 at = mod(way, u_size + 4. * size) - 2. * size + u_tilt * size * .8;
+                    at += push(at, u_size.x * .3) * size * 1.4;
+                    vec2 d = spin(u_time * .25 * (v.x - .5) * 2. + f) * (p - at);
+                    float a = atan(d.y, d.x), k = 3. + floor(v.y * 7.), deep = mix(.05, .13, r.x);
+                    float edge = size * (1. - deep + deep * cos(a * k));
+                    float s = length(d) - edge;
+                    float in_ = smoothstep(1.5, -1.5, s);
+                    vec3 hue = u_hue[i % 3];
+                    if (in_ <= 0.) continue;
+                    // No glass and no edge: what is behind, blurred, and the hue.
+                    vec3 under = vec3(0);
+                    for (int j = 0; j < 12; j++) { float m = float(j) + .5; under += pic(p + vec2(cos(m * 2.4), sin(m * 2.4)) * sqrt(m / 12.) * u_size.x * .07, 4.); }
+                    c = mix(c, mix(under / 12., hue, .5), in_ * .9);
+                  }
+                  return c;
+                }""";
             case "shapes" -> """
                 vec3 fx(vec2 p) {
                   vec3 c = pic(p + rings(p));

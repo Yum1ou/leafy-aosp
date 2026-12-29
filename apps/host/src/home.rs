@@ -407,13 +407,9 @@ impl Launcher {
         if self.listed.is_empty() {
             return;
         }
-        // Gone from the phone, gone from here.
-        let there = |id: &String| self.listed.iter().any(|a| a.0 == *id);
-        let had = self.dock.len();
-        self.dock.retain(there);
-        if self.dock.len() != had {
-            self.save_dock();
-        }
+        // Only what is there now is shown, but the file keeps the rest: while
+        // the phone starts or an app is updated the list is short for a moment.
+        self.dock = read("dock").lines().filter(|id| self.listed.iter().any(|a| a.0 == *id)).map(str::to_string).collect();
     }
 
     /// The entries as the shell wants them, dressed for this look.

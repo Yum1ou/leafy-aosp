@@ -197,8 +197,12 @@ void main() {
       vec2 g = vec2(sdf(p + e.xy, rect, corners, kind.z) - sdf(p - e.xy, rect, corners, kind.z), sdf(p + e.yx, rect, corners, kind.z) - sdf(p - e.yx, rect, corners, kind.z));
       g /= max(length(g), 0.0001);
       float in_ = 1.0 - clamp(-d / slab, 0.0, 1.0), kk = in_ * in_;
+      // A rounded pane as a real one: flat in the middle, steep at the very
+      // edge, and the light turns there as glass (1.5) turns it.
+      float u4 = in_ * in_ * in_ * in_, steep = atan(in_ * in_ * in_ / pow(max(1.0 - u4, 0.0001), 0.75));
+      float lens = tan(steep - asin(sin(steep) / 1.5));
       // A blurred picture bends far before the eye sees it.
-      vec2 off = g * u_fx.x * u_fx.z * kk * 5.0, side = g * u_fx.y * u_fx.z * kk * 2.5;
+      vec2 off = g * u_fx.x * u_fx.z * lens * 5.0, side = g * u_fx.y * u_fx.z * lens * 2.5;
       vec3 c = ground(p - off);
       if (u_fx.y > 0.01) { c.r = ground(p - off - side).r; c.b = ground(p - off + side).b; }
       // Light gathers where the glass is thickest to the eye.

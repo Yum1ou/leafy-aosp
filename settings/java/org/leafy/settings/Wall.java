@@ -394,10 +394,11 @@ public final class Wall extends WallpaperService {
             fresh = false;
             kind = set.get("wall.effect");
             boolean film = kind.equals("film");
+            String theirs = Effects.desktop(Wall.this, kind.equals("snow") || kind.equals("rain") || kind.equals("stars") || kind.equals("fireflies") || kind.equals("aurora") || kind.equals("shapes") || kind.equals("dots") ? "" : kind);
             if (program != 0) GLES30.glDeleteProgram(program);
             program = GLES30.glCreateProgram();
             GLES30.glAttachShader(program, shader(GLES30.GL_VERTEX_SHADER, "#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }"));
-            GLES30.glAttachShader(program, shader(GLES30.GL_FRAGMENT_SHADER, Effects.text(kind)));
+            GLES30.glAttachShader(program, shader(GLES30.GL_FRAGMENT_SHADER, theirs != null ? theirs : Effects.text(kind)));
             GLES30.glLinkProgram(program);
             int[] t = {0};
             MAIN.post(() -> { if (!film) stopFilm(); });

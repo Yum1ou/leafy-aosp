@@ -22,7 +22,7 @@ NDK = next((SDK / "ndk").iterdir()) / "toolchains/llvm/prebuilt/linux-x86_64/bin
 OUT, WORK = ROOT / "out", ROOT / "target/apk"
 KEY = KIT / "leafy.jks"
 ABIS = {"arm64": ("aarch64-linux-android", "arm64-v8a"), "x86_64": ("x86_64-linux-android", "x86_64")}
-VERSION = (101, "0.1.1")
+VERSION = (102, "0.1.2")
 FAST = False
 
 # name: (label, label in Polish, icon in Material Symbols, sees all files, opens)
@@ -275,6 +275,8 @@ def pack(name, manifest, res, dexes, libs, out, meta=None, extra=()):
         if name == "settings":
             for f in sorted((ROOT / "settings/assets/clocks").iterdir()):
                 z.write(f, f"assets/clocks/{f.name}")
+            for f in ("wallfx", "walllook"):
+                z.write(ROOT / f"vendor/leafy-ui/assets/shaders/{f}.glsl", f"assets/{f}.glsl")
         for abi, lib in libs:
             z.write(lib, f"lib/{ABIS[abi][1]}/{lib.name}", zipfile.ZIP_DEFLATED if name == "root" else zipfile.ZIP_STORED)
         if name == "cut":

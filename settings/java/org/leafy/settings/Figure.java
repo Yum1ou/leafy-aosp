@@ -17,7 +17,7 @@ import java.util.Set;
 final class Figure {
     private static final Object LOCK = new Object();
     /** These move the picture itself. */
-    private static final Set<String> MOVES = Set.of("film", "sway", "waves");
+    private static final Set<String> MOVES = Set.of("film", "sway", "waves", "fog", "led", "flute", "glass", "mosaic", "crt", "print", "noir", "engrave", "glitch", "heat", "stained", "blackhole", "kaleido", "paint");
 
     static File file(Context c, Map<String, String> v) throws java.io.IOException {
         synchronized (LOCK) {
