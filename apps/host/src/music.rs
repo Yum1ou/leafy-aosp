@@ -183,6 +183,8 @@ enum Hit {
     Fetch,
     Join,
     Leave,
+    Beat,
+    Untap,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -205,9 +207,133 @@ enum Act {
     Scan,
     Online,
     Load(i64),
+    Edit(i64),
+    /// Title, artist, album.
+    Field(i64, u8),
+    NewCover(i64),
+    Paste(i64),
+    Keep(i64, Timing),
+}
+
+/// What to do with the words before they go into the file.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Timing {
+    Leave,
+    Guess,
+    Tap,
+}
+
+/// The words timed by hand: a tap for each as it is sung.
+struct Tapping {
+    id: i64,
+    lines: Vec<Vec<String>>,
+    at: Vec<f64>,
+}
+
+impl Tapping {
+    fn new(id: i64, words: &str) -> Option<Tapping> {
+        let lines: Vec<Vec<String>> = Lyrics::parse(words).lines.iter().map(|l| l.text.split_whitespace().map(str::to_string).collect::<Vec<_>>()).filter(|l| !l.is_empty()).collect();
+        (!lines.is_empty()).then_some(Tapping { id, lines, at: Vec::new() })
+    }
+    /// The line and the word that wait for a tap.
+    fn next(&self) -> Option<(usize, usize)> {
+        let mut n = self.at.len();
+        for (i, l) in self.lines.iter().enumerate() {
+            if n < l.len() {
+                return Some((i, n));
+            }
+            n -= l.len();
+        }
+        None
+    }
+    fn lrc(&self) -> String {
+        let mut at = self.at.iter();
+        self.lines.iter().map(|l| enhanced(l.iter().filter_map(|w| Some((w.as_str(), *at.next()?))), None)).collect()
+    }
+}
+
+fn stamp(s: f64) -> String {
+    let ms = (s.max(0.0) * 1000.0).round() as u64;
+    format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+}
+
+/// One line of LRC with a time at every word.
+fn enhanced<'a>(words: impl Iterator<Item = (&'a str, f64)>, end: Option<f64>) -> String {
+    let mut out = String::new();
+    for (w, t) in words {
+        if out.is_empty() {
+            out = format!("[{}]", stamp(t));
+        }
+        out += &format!("<{}>{} ", stamp(t), w.trim());
+    }
+    let mut out = out.trim_end().to_string();
+    if let Some(e) = end {
+        out += &format!("<{}>", stamp(e));
+    }
+    out + "\n"
+}
+
+/// Times at the lines become times at the words, by how long each takes to say.
+fn guessed(words: &str) -> Option<String> {
+    let all = Lyrics::parse(words);
+    if !all.synced || all.word_synced {
+        return None;
+    }
+    Some(all.lines.iter().map(|l| if l.is_gap() { format!("[{}]\n", stamp(l.start)) } else { enhanced(leafy_shell::lyrics::guess_words(l).into_iter().map(|w| (w.0, w.1)), Some(l.end)) }).collect())
+}
+
+/// Writes one thing into a copy of the song: title, artist, album, words, cover.
+#[cfg(feature = "music")]
+fn write_tag(path: &str, what: u8, value: &str) -> Result<(), String> {
+    use lofty::config::WriteOptions;
+    use lofty::file::TaggedFileExt;
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::prelude::*;
+    let no = |e: lofty::error::LoftyError| e.to_string();
+    let mut file = lofty::probe::Probe::open(path).map_err(no)?.guess_file_type().map_err(|e| e.to_string())?.read().map_err(no)?;
+    if file.primary_tag().is_none() {
+        file.insert_tag(lofty::tag::Tag::new(file.primary_tag_type()));
+    }
+    let tag = file.primary_tag_mut().ok_or("no place for tags")?;
+    match what {
+        0 => tag.set_title(value.into()),
+        1 => tag.set_artist(value.into()),
+        2 => tag.set_album(value.into()),
+        3 => {
+            tag.insert_text(ItemKey::Lyrics, value.into());
+        }
+        _ => {
+            let data = std::fs::read(value).map_err(|e| e.to_string())?;
+            tag.remove_picture_type(PictureType::CoverFront);
+            tag.remove_picture_type(PictureType::Other);
+            tag.push_picture(Picture::new_unchecked(PictureType::CoverFront, Some(MimeType::Jpeg), None, data));
+        }
+    }
+    tag.save_to_path(path, WriteOptions::default()).map_err(no)
+}
+#[cfg(not(feature = "music"))]
+fn write_tag(_: &str, _: u8, _: &str) -> Result<(), String> {
+    Err(String::new())
+}
+
+/// The words in the tags of what `lyrics_of` cannot read (MP3, Ogg and others).
+#[cfg(feature = "music")]
+fn tagged(path: &str) -> String {
+    use lofty::file::TaggedFileExt;
+    use lofty::prelude::*;
+    let Ok(file) = lofty::read_from_path(path) else { return String::new() };
+    file.tags().iter().find_map(|t| t.get_string(&ItemKey::Lyrics)).unwrap_or_default().into()
+}
+#[cfg(not(feature = "music"))]
+fn tagged(_: &str) -> String {
+    String::new()
 }
 
 pub struct Music {
+    editing: Option<(i64, u8)>,
+    tapping: Option<Tapping>,
+    worded: Later<(i64, Timing, String)>,
+    saving: Later<Result<(), String>>,
     ready: bool,
     songs: Vec<Song>,
     at: HashMap<i64, usize>,
@@ -381,13 +507,20 @@ pub fn words_for(song: &str, get: &dyn Fn(&str) -> Option<J>) -> String {
     out
 }
 
+fn kept(id: i64) -> PathBuf {
+    PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap_or_default()).join(format!("words_{id}"))
+}
+
 /// The song's own words, those kept from before, or from the network.
 fn find_words(s: &Song, net: bool, get: &dyn Fn(&str) -> Option<J>) -> String {
-    let own = leafy_shell::music::lyrics_of(std::path::Path::new(&s.path));
+    let mut own = leafy_shell::music::lyrics_of(std::path::Path::new(&s.path));
+    if own.is_empty() && s.id > 0 {
+        own = tagged(&s.path);
+    }
     if Lyrics::parse(&own).word_synced {
         return own;
     }
-    let kept = PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap_or_default()).join(format!("words_{}", s.id));
+    let kept = kept(s.id);
     if let Ok(t) = std::fs::read_to_string(&kept) {
         return t;
     }
@@ -496,6 +629,10 @@ impl Music {
             shown: Vec::new(),
             search: Line::new("", l("Search your music", "Szukaj w muzyce"), g::SEARCH),
             naming: None,
+            editing: None,
+            tapping: None,
+            worded: Later::default(),
+            saving: Later::default(),
             online: false,
             glass: false,
             source: 0,
@@ -838,7 +975,9 @@ impl Music {
             Hit::Named => {
                 if let Some((id, line)) = self.naming.take() {
                     let name = line.text().trim().to_string();
-                    if !name.is_empty() {
+                    if let Some((id, what)) = self.editing.take() {
+                        self.change(id, what, name);
+                    } else if !name.is_empty() {
                         match self.lists.iter_mut().find(|x| x.0 == name) {
                             Some(x) => x.1.push(id),
                             None => self.lists.push((name, if id > 0 { vec![id] } else { Vec::new() })),
@@ -884,6 +1023,15 @@ impl Music {
                 self.server.clear();
                 self.found("");
             }
+            Hit::Untap => {
+                let to = (self.clock() - 5.0).max(0.0);
+                if let Some(t) = &mut self.tapping {
+                    t.at.retain(|a| *a < to);
+                }
+                sys::part("seek", &((to * 1000.0) as i64).to_string());
+            }
+            // At the touch itself, not when the finger goes up.
+            Hit::Beat => {}
             Hit::Seek(_) | Hit::Field | Hit::Words => {}
         }
     }
@@ -901,6 +1049,7 @@ impl Music {
             (g::ADD, l("Add to the queue", "Dodaj do kolejki").into(), Act::Add(s.id)),
             (g::LIBRARY_MUSIC, l("Add to a playlist", "Dodaj do listy").into(), Act::Put(s.id)),
             (g::ALBUM, l("Go to the album", "Przejdź do albumu").into(), Act::Album(s.id)),
+            (g::EDIT, l("Edit", "Edytuj").into(), Act::Edit(s.id)),
             (g::SHARE, l("Share", "Udostępnij").into(), Act::Share(s.id)),
             (g::DELETE, l("Delete from the phone", "Usuń z telefonu").into(), Act::Delete(s.id)),
         ];
@@ -914,6 +1063,78 @@ impl Music {
             rows.insert(3, (g::CLOSE, l("Remove from this playlist", "Usuń z tej listy").into(), Act::Take(s.id, name.clone())));
         }
         self.ask = Some(Ask::new(s.title.clone(), if s.id < 0 { s.note.replacen("radio · ", "", 1) } else { s.artist.clone() }, rows));
+    }
+
+    fn say(&mut self, title: &str, text: &str) {
+        self.ask = Some(Ask::new(title, text, Vec::new()));
+    }
+
+    /// Into a copy of the file first; Android then asks whether we may change the real one.
+    fn change(&mut self, id: i64, what: u8, value: String) {
+        if what == 3 {
+            let _ = std::fs::write(kept(id), &value);
+            self.words_of = 0;
+        }
+        self.saving.start(move || {
+            let copy = sys::part("edit", &id.to_string());
+            if copy.is_empty() {
+                return Err(l("The file cannot be read", "Nie da się odczytać pliku").into());
+            }
+            write_tag(&copy, what, &value)?;
+            sys::part("edited", &id.to_string());
+            Ok(())
+        });
+    }
+
+    fn worded(&mut self, id: i64, how: Timing, words: String) {
+        if words.trim().is_empty() {
+            return self.say(l("No lyrics found", "Nie ma tekstu"), l("Copy them and choose “Lyrics from the clipboard”", "Skopiuj go i wybierz „Tekst ze schowka”"));
+        }
+        match how {
+            Timing::Leave => self.change(id, 3, words),
+            Timing::Guess if Lyrics::parse(&words).word_synced => self.change(id, 3, words),
+            Timing::Guess => match guessed(&words) {
+                Some(t) => self.change(id, 3, t),
+                None => self.say(l("These lyrics have no times", "Ten tekst nie ma czasów"), l("Choose “tap along”: then you set them yourself", "Wybierz „wystukaj”, wtedy ustawisz je samodzielnie")),
+            },
+            Timing::Tap => {
+                self.tapping = Tapping::new(id, &words);
+                sys::part("play", &format!("0 {id}"));
+                sys::part("seek", "0");
+                (self.full, self.page) = (true, Full::Lyrics);
+                self.sync();
+            }
+        }
+    }
+
+    fn beat(&mut self) {
+        let now = self.clock();
+        let Some(t) = &mut self.tapping else { return };
+        if t.next().is_some() {
+            t.at.push(now.max(t.at.last().copied().unwrap_or(0.0)));
+        }
+        if t.next().is_none() {
+            let (id, words) = (t.id, t.lrc());
+            self.tapping = None;
+            self.change(id, 3, words);
+        }
+    }
+
+    fn paint_tapping(&mut self, ui: &mut Ui, page: Rect) {
+        let Some(t) = &self.tapping else { return };
+        let Some((line, word)) = t.next() else { return };
+        let (s, c) = (ui.scale, ui.theme.roles.clone());
+        self.hits.add(page, Hit::Beat);
+        let row = |y: f32, h: f32| Rect::new(page.x + PAD * s, page.y + page.h * y, page.w - 2.0 * PAD * s, h * s);
+        ui::label_centered(ui, l("Tap when you hear the word", "Stuknij, gdy usłyszysz słowo"), REGULAR, 14.0, row(0.08, 24.0), c.on_surface_variant);
+        ui::label_centered(ui, &t.lines[line][word], BOLD, 40.0, row(0.32, 60.0), c.primary);
+        ui::label_centered(ui, &t.lines[line][word + 1..].join(" "), BOLD, 18.0, row(0.32, 150.0), c.on_surface);
+        if let Some(n) = t.lines.get(line + 1) {
+            ui::label_centered(ui, &n.join(" "), REGULAR, 16.0, row(0.32, 230.0), c.on_surface_variant);
+        }
+        let b = Rect::new(page.x + page.w * 0.5 - 70.0 * s, page.bottom() - 60.0 * s, 140.0 * s, 44.0 * s);
+        ui::pill_button(ui, "untap", b, None, l("Back 5 s", "Cofnij 5 s"), false);
+        self.hits.add(b, Hit::Untap);
     }
 
     fn answer(&mut self, a: Act) {
@@ -986,12 +1207,58 @@ impl Music {
                 self.act(Hit::Tab(if self.online { 4 } else { 0 }));
             }
             Act::Load(id) => self.bring(id),
+            Act::Edit(id) => {
+                let Some(s) = self.at.get(&id).map(|i| self.songs[*i].clone()) else { return };
+                let rows = vec![
+                    (g::EDIT, format!("{}: {}", l("Title", "Tytuł"), s.title), Act::Field(id, 0)),
+                    (g::PERSON, format!("{}: {}", l("Artist", "Wykonawca"), s.artist), Act::Field(id, 1)),
+                    (g::ALBUM, format!("{}: {}", l("Album", "Album"), s.album), Act::Field(id, 2)),
+                    (g::IMAGE, l("Change the cover", "Zmień okładkę").into(), Act::NewCover(id)),
+                    (g::CONTENT_COPY, l("Lyrics from the clipboard", "Tekst ze schowka").into(), Act::Paste(id)),
+                    (g::LYRICS, l("Save the lyrics in the file", "Zapisz tekst w pliku").into(), Act::Keep(id, Timing::Leave)),
+                    (g::LYRICS, l("Word by word: estimate", "Słowo po słowie: oszacuj").into(), Act::Keep(id, Timing::Guess)),
+                    (g::LYRICS, l("Word by word: tap along", "Słowo po słowie: wystukaj").into(), Act::Keep(id, Timing::Tap)),
+                ];
+                self.ask = Some(Ask::new(l("Edit", "Edytuj"), s.path.rsplit('/').next().unwrap_or_default(), rows));
+            }
+            Act::Field(id, what) => {
+                let Some(s) = self.at.get(&id).map(|i| self.songs[*i].clone()) else { return };
+                let (now, name) = match what {
+                    0 => (s.title, l("Title", "Tytuł")),
+                    1 => (s.artist, l("Artist", "Wykonawca")),
+                    _ => (s.album, l("Album", "Album")),
+                };
+                let mut line = Line::new("", name, g::EDIT);
+                line.edit.set(&now);
+                line.focused = true;
+                self.editing = Some((id, what));
+                self.naming = Some((id, line));
+                sys::call_bool("setKeyboard", true);
+            }
+            Act::NewCover(id) => drop(sys::part("cover", &id.to_string())),
+            Act::Paste(id) => {
+                let t = sys::part("clip", "");
+                if t.trim().is_empty() {
+                    self.say(l("Nothing is copied", "Schowek jest pusty"), "");
+                } else {
+                    self.change(id, 3, t);
+                }
+            }
+            Act::Keep(id, how) => {
+                let Some(s) = self.at.get(&id).map(|i| self.songs[*i].clone()) else { return };
+                // The words may have to come from the network.
+                let net = self.net;
+                self.say(l("Looking for the lyrics…", "Szukam tekstu…"), "");
+                self.worded.start(move || (id, how, find_words(&s, net, &get)));
+            }
             Act::Scan => drop(sys::part("scan", "")),
         }
     }
 
     fn back(&mut self) {
         if self.naming.take().is_some() {
+            self.editing = None;
+        } else if self.tapping.take().is_some() {
         } else if self.full {
             if self.page != Full::Cover {
                 self.act(Hit::Page(self.page));
@@ -1462,7 +1729,9 @@ impl Music {
             let page = Rect::new(area.x, head.bottom(), area.w, room - 10.0 * s);
             match self.page {
                 Full::Lyrics => {
-                    if self.words_later.busy() && !self.words.has_lyrics() {
+                    if self.tapping.is_some() {
+                        self.paint_tapping(ui, page);
+                    } else if self.words_later.busy() && !self.words.has_lyrics() {
                         ui::label_centered(ui, l("Looking for the lyrics…", "Szukam tekstu…"), REGULAR, 16.0, page, c.on_surface_variant);
                     } else {
                         self.words.paint(ui.scene, ui.text, page, s, 1.0, ui.theme, IconWeight::Fill);
@@ -1604,6 +1873,11 @@ impl App for Music {
         if let (Some(Hit::Seek(r)), Ev::Move(x, _)) = (self.pressed.clone(), ev) {
             self.seeking = Some(leafy_shell::music::progress_pick(r, *x));
             return;
+        }
+        if let (true, Ev::Down { x, y, .. }) = (self.tapping.is_some() && self.ask.is_none(), ev) {
+            if self.hits.at(*x, *y) == Some(Hit::Beat) {
+                return self.beat();
+            }
         }
         if self.full && self.naming.is_none() {
             if self.page == Full::Queue && self.queue_scroll.event(cx, ev) {
@@ -1791,6 +2065,17 @@ impl App for Music {
             }
             any = true;
         }
+        if let Some((id, how, words)) = self.worded.take() {
+            self.ask = None;
+            self.worded(id, how, words);
+            any = true;
+        }
+        if let Some(v) = self.saving.take() {
+            if let Err(e) = v {
+                self.say(l("Not saved", "Nie zapisano"), &e);
+            }
+            any = true;
+        }
         let going = self.state.is_some_and(|s| s.playing);
         if going && self.seeking.is_none() && self.heard.elapsed().as_millis() > 900 {
             self.sync();
@@ -1806,6 +2091,20 @@ impl App for Music {
                 self.sync();
             }
             "library" => self.load(),
+            // The file has a new cover or names now.
+            "changed" => {
+                self.covers = Covers::new();
+                self.big_wanted = 0;
+                self.words_of = 0;
+                self.load();
+            }
+            "refused" => self.say(l("Not saved", "Nie zapisano"), what.split_once('\n').map_or("", |x| x.1)),
+            "cover" => {
+                let mut f = what.split('\n').skip(1);
+                if let (Some(id), Some(path)) = (f.next().and_then(|v| v.parse().ok()), f.next()) {
+                    self.change(id, 4, path.into());
+                }
+            }
             "loved" => {
                 self.loves();
                 self.save();
@@ -1833,6 +2132,26 @@ impl App for Music {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_at_lines_become_times_at_words() {
+        let t = guessed("[00:01.00]Hello my world\n[00:03.00]Again\n").unwrap();
+        let l = Lyrics::parse(&t);
+        assert!(l.word_synced);
+        assert_eq!(l.lines[0].words.len(), 3);
+        assert!(guessed("only text").is_none());
+    }
+
+    #[test]
+    fn every_word_waits_for_its_tap() {
+        let mut t = Tapping::new(1, "one two\n\nthree").unwrap();
+        for (i, at) in [(0, 1.0), (1, 1.5), (2, 4.0)] {
+            assert_eq!(t.next(), [Some((0, 0)), Some((0, 1)), Some((1, 0))][i]);
+            t.at.push(at);
+        }
+        assert_eq!(t.next(), None);
+        assert_eq!(t.lrc(), "[00:01.000]<00:01.000>one <00:01.500>two\n[00:04.000]<00:04.000>three\n");
+    }
 
     #[test]
     fn words_out_of_ttml() {

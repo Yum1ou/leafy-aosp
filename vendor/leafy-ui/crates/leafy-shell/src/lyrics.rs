@@ -597,7 +597,7 @@ fn syllables(word: &str) -> f64 {
 
 /// Times for the words of a line that only says when it starts and ends: in
 /// proportion to their syllables, at a singing pace, never past the next line.
-fn guess_words(line: &Line) -> Vec<(&str, f64, f64)> {
+pub fn guess_words(line: &Line) -> Vec<(&str, f64, f64)> {
     let words: Vec<&str> = line.text.split_inclusive(' ').collect();
     // A comma or a full stop is a breath.
     let weight = |w: &str| syllables(w) + if w.trim_end().ends_with([',', '.', '!', '?', ';', ':']) { 0.6 } else { 0.0 };

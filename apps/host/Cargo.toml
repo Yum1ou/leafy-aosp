@@ -18,6 +18,7 @@ leafy-apps = { path = "../../vendor/leafy-ui/crates/leafy-apps" }
 leafy-schema = { path = "../../core/schema", optional = true }
 jni = { version = "0.21", default-features = false }
 libc = "0.2"
+lofty = { version = "0.22", default-features = false, optional = true }
 
 # One library for each APK: only the app that is in it.
 [features]
@@ -47,7 +48,7 @@ messages = []
 calendar = []
 weather = []
 recorder = []
-music = []
+music = ["dep:lofty"]
 camera = []
 browser = []
 store = []
@@ -62,6 +63,7 @@ keyboard = []
 home = []
 panel = []
 all = ["settings", "calc", "notes", "files", "clock", "gallery", "monitor", "draw", "animate", "edit", "write", "sheet", "show", "vector", "pdf", "chess", "dino", "cookie", "studio", "cut", "ai", "phone", "messages", "calendar", "weather", "recorder", "music", "camera", "browser", "store", "auth", "mail", "maps", "streams", "shrink", "root", "translate", "keyboard", "home", "panel"]
+lofty = ["dep:lofty"]
 
 [profile.release]
 opt-level = 3

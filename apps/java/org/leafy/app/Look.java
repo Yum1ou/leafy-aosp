@@ -62,13 +62,18 @@ public final class Look {
 
     /** Fetches the picture that lies behind the app; false when Android is to blur by itself. */
     public static boolean ground(Context c, Bundle set) {
-        File f = new File(c.getCacheDir(), "ground.png"), mark = new File(c.getCacheDir(), "ground.txt");
-        String want = set.getString("glass.ground", "");
+        boolean clear = set.getString("glass.lens", "glow").equals("clear") && !set.getString("glass.refraction", "0").matches("0(\\.0*)?");
+        ground(c, clear ? set.getString("glass.ground", "") : "", "ground-clear");
+        return ground(c, set.getString("glass.ground", ""), "ground");
+    }
+
+    private static boolean ground(Context c, String want, String name) {
+        File f = new File(c.getCacheDir(), name + ".png"), mark = new File(c.getCacheDir(), name + ".txt");
         try {
             if (want.isEmpty()) { f.delete(); mark.delete(); return false; }
             if (f.exists() && mark.exists() && java.nio.file.Files.readString(mark.toPath()).equals(want)) return true;
-            File part = new File(c.getCacheDir(), "ground.new");
-            try (java.io.InputStream in = c.getContentResolver().openInputStream(Uri.parse("content://org.leafy.settings/ground")); FileOutputStream out = new FileOutputStream(part)) { in.transferTo(out); }
+            File part = new File(c.getCacheDir(), name + ".new");
+            try (java.io.InputStream in = c.getContentResolver().openInputStream(Uri.parse("content://org.leafy.settings/" + name)); FileOutputStream out = new FileOutputStream(part)) { in.transferTo(out); }
             part.renameTo(f);
             java.nio.file.Files.writeString(mark.toPath(), want);
             return true;

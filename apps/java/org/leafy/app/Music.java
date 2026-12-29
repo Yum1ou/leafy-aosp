@@ -143,7 +143,70 @@ final class Music extends Part {
                 a.runOnUiThread(() -> { try { a.startIntentSenderForResult(ask.getIntentSender(), 9, null, 0, 0, 0); } catch (Exception e) { /* Nothing to ask with. */ } });
                 return "";
             }
+            case "clip": {
+                var clip = a.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+                return clip == null || clip.getItemCount() == 0 ? "" : clip.getItemAt(0).coerceToText(a).toString();
+            }
+            // A copy to work on: the song itself is only touched when the copy is good.
+            case "edit": {
+                Uri u = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(arg));
+                java.io.File copy = new java.io.File(a.getCacheDir(), "edited");
+                try (var in = a.getContentResolver().openInputStream(u); var out = new java.io.FileOutputStream(copy)) { in.transferTo(out); }
+                return copy.getPath();
+            }
+            case "edited": {
+                changed = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(arg));
+                android.app.PendingIntent ask = MediaStore.createWriteRequest(a.getContentResolver(), List.of(changed));
+                a.runOnUiThread(() -> { try { a.startIntentSenderForResult(ask.getIntentSender(), 10, null, 0, 0, 0); } catch (Exception e) { a.tell("refused\n" + e.getMessage()); } });
+                return "";
+            }
+            case "cover":
+                dressed = arg;
+                a.runOnUiThread(() -> { try { a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 11); } catch (Exception e) { a.tell("refused\n" + e.getMessage()); } });
+                return "";
             default: return "";
+        }
+    }
+
+    private Uri changed;
+    private String dressed;
+
+    @Override
+    void result(int code, Intent data) {
+        if (code == 10 && changed != null) {
+            Uri u = changed;
+            changed = null;
+            new Thread(() -> {
+                java.io.File copy = new java.io.File(a.getCacheDir(), "edited");
+                if (a.checkUriPermission(u, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) { copy.delete(); return; }
+                try (var in = new java.io.FileInputStream(copy); var out = a.getContentResolver().openOutputStream(u, "rwt")) {
+                    in.transferTo(out);
+                } catch (Exception e) {
+                    a.tell("refused\n" + e.getMessage());
+                    return;
+                }
+                copy.delete();
+                String path = "";
+                try (var c = a.getContentResolver().query(u, new String[] {MediaStore.Audio.Media.DATA}, null, null, null)) { if (c != null && c.moveToFirst()) path = c.getString(0); }
+                android.media.MediaScannerConnection.scanFile(a, new String[] {path}, null, (p, n) -> a.tell("changed\n"));
+            }).start();
+        } else if (code == 11 && data != null && data.getData() != null) {
+            Uri from = data.getData();
+            String id = dressed;
+            new Thread(() -> {
+                try {
+                    Bitmap b = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(a.getContentResolver(), from), (d, i, s) -> {
+                        d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                        float k = Math.min(1, 1200f / Math.max(i.getSize().getWidth(), i.getSize().getHeight()));
+                        d.setTargetSize(Math.max(1, Math.round(i.getSize().getWidth() * k)), Math.max(1, Math.round(i.getSize().getHeight() * k)));
+                    });
+                    java.io.File f = new java.io.File(a.getCacheDir(), "cover.jpg");
+                    try (var out = new java.io.FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.JPEG, 92, out); }
+                    a.tell("cover\n" + id + "\n" + f.getPath());
+                } catch (Exception e) {
+                    a.tell("refused\n" + e.getMessage());
+                }
+            }).start();
         }
     }
 

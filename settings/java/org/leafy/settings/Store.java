@@ -86,11 +86,11 @@ public final class Store extends ContentProvider {
             if (!lang.matches(Lists.NAME)) throw new java.io.FileNotFoundException();
             return android.os.ParcelFileDescriptor.open(Lists.file(getContext(), lang), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         }
-        boolean lock = "/ground-lock".equals(u.getPath());
-        if (!figure && !still && !lock && !"/ground".equals(u.getPath()) || trust() == 0) throw new java.io.FileNotFoundException();
+        boolean lock = "/ground-lock".equals(u.getPath()), clear = "/ground-clear".equals(u.getPath());
+        if (!figure && !still && !lock && !clear && !"/ground".equals(u.getPath()) || trust() == 0) throw new java.io.FileNotFoundException();
         long id = Binder.clearCallingIdentity();
         try {
-            File f = still ? Figure.still(getContext()) : figure ? Figure.file(getContext(), Wall.settings(getContext())) : Ground.file(getContext(), Wall.settings(getContext()), lock ? Ground.lock(getContext()) : android.app.WallpaperManager.FLAG_SYSTEM);
+            File f = clear ? Ground.clear(getContext(), Wall.settings(getContext())) : still ? Figure.still(getContext()) : figure ? Figure.file(getContext(), Wall.settings(getContext())) : Ground.file(getContext(), Wall.settings(getContext()), lock ? Ground.lock(getContext()) : android.app.WallpaperManager.FLAG_SYSTEM);
             if (f != null) return android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("leafy", "ground", e);

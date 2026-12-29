@@ -75,9 +75,17 @@ final class Ground {
     /** The picture for `stamp`, made when it is not there yet. */
     static File file(Context c, Map<String, String> v) throws java.io.IOException { return file(c, v, WallpaperManager.FLAG_SYSTEM); }
 
-    static File file(Context c, Map<String, String> v, int which) throws java.io.IOException {
+    /** Hardly blurred, for the edges of clear glass. */
+    static File clear(Context c, Map<String, String> v) throws java.io.IOException {
+        Map<String, String> sharp = new java.util.TreeMap<>(v);
+        sharp.put("glass.blur", "5");
+        return file(c, sharp, WallpaperManager.FLAG_SYSTEM, "ground-clear");
+    }
+
+    static File file(Context c, Map<String, String> v, int which) throws java.io.IOException { return file(c, v, which, which == WallpaperManager.FLAG_SYSTEM ? "ground" : "ground-lock"); }
+
+    private static File file(Context c, Map<String, String> v, int which, String name) throws java.io.IOException {
         synchronized (LOCK) {
-            String name = which == WallpaperManager.FLAG_SYSTEM ? "ground" : "ground-lock";
             File f = new File(c.getCacheDir(), name + ".png"), mark = new File(c.getCacheDir(), name + ".txt");
             String now = stamp(c, v, which);
             if (now.isEmpty()) return null;

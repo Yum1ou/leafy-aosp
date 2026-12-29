@@ -59,6 +59,8 @@ struct Look {
     line: bool,
     /// The wallpaper, blurred: what the window stands on.
     ground: Option<std::sync::Arc<leafy_render::png::Image>>,
+    /// The same, hardly blurred: for the edges of clear glass.
+    clear: Option<std::sync::Arc<leafy_render::png::Image>>,
 }
 
 impl Look {
@@ -79,9 +81,14 @@ impl Look {
             stamp: stamp(),
             dots: icons == "dots",
             line: config.theme.icon_weight != leafy_core::config::IconWeight::Fill && icons != "dots",
-            ground: std::env::var_os("XDG_CACHE_HOME").and_then(|d| leafy_render::png::load_image(&std::path::Path::new(&d).join("ground.png"))).map(std::sync::Arc::new),
+            ground: ground("ground.png"),
+            clear: ground("ground-clear.png"),
         }
     }
+}
+
+fn ground(name: &str) -> Option<std::sync::Arc<leafy_render::png::Image>> {
+    std::env::var_os("XDG_CACHE_HOME").and_then(|d| leafy_render::png::load_image(&std::path::Path::new(&d).join(name))).map(std::sync::Arc::new)
 }
 
 fn stamp() -> Option<SystemTime> {
@@ -577,6 +584,7 @@ impl Host {
             let (theme, k) = (&self.look.theme, self.density * self.look.ui_scale);
             let ground = self.look.ground.clone().filter(|_| filled(self.app.app_id()) || home).map(|image| crate::gpu::Ground {
                 image,
+                clear: self.look.clear.clone(),
                 panes: home,
                 fill: if home { theme.roles.container.with_alpha(theme.glass_coverage()) } else { window_fill(theme, &self.look.decor, true) },
                 refraction: theme.fx.refraction,

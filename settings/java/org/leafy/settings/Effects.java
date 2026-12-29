@@ -63,13 +63,15 @@ final class Effects {
                 if (!all[i].substring(0, cut).trim().equals(kind)) continue;
                 boolean over = file.equals("wallfx");
                 StringBuilder b = new StringBuilder(DESK);
+                // Fingers move all of them the same way.
+                b.append(COMMON, COMMON.indexOf("// Where fingers"), COMMON.length());
                 b.append(over ? "#define R (vec2(u_size.x / u_size.y, 1.) * 1080.)\n#define u_ptr " + (kind.equals("warp") ? "(vec2(u_size.x / u_size.y, 1.) * 540.)" : "vec2(-9999.)") + "\n" : "#define R (vec2(u_size.x / u_size.y, 1.) * 1080.)\n#define u_ptr (R * vec2(.5, .42))\n");
                 for (String l : all[0].split("\n")) if (!l.matches("(#|//|uniform|varying|precision|vec3 at\\(|vec2 R;).*")) b.append(l).append('\n');
                 String body = all[i].substring(cut + 1);
                 // Its own drawing takes the screen's size as an argument of the same name.
                 if (over) b.append("#undef R\n").append(body).append("\nvec3 fx(vec2 p) { vec2 S = vec2(u_size.x / u_size.y, 1.) * 1080.; vec4 o = fx_").append(kind).append("(p / u_size * S, S) * u_k; return pic(p) * (1. - clamp(o.a, 0., 1.)) + o.rgb; }\n");
                 else b.append(body).append("\nvec3 fx(vec2 p) { return mix(pic(p), look(p / u_size), min(u_k, 1.)); }\n");
-                return b.append("void main() { vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y); vec3 a = pic(p); frag = vec4(clamp(a + (fx(p) - a) * u_gain, 0., 1.), 1); }\n").toString();
+                return b.append("void main() { vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y); vec3 a = pic(p); vec2 q = p + rings(p) - push(p, u_size.x * .25) * u_size.x * .08; frag = vec4(clamp(a + (fx(q) - a) * u_gain, 0., 1.), 1); }\n").toString();
             }
         } catch (java.io.IOException e) {
             android.util.Log.w("leafy", "effects", e);
@@ -83,7 +85,7 @@ final class Effects {
         uniform sampler2D u_pic;
         uniform vec2 u_size, u_pic_size, u_tilt, u_loud;
         uniform float u_time, u_amount, u_gain;
-        uniform vec3 u_hue[3];
+        uniform vec3 u_hue[3], u_touch[4];
         out vec4 frag;
         #define texture2D texture
         #define u_acc u_hue[0]

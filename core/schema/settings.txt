@@ -33,6 +33,7 @@ glass.contrast | slide(0.4,1.6,0.05,×) | 1 | Contrast | Kontrast | | | a
 glass.brightness | slide(0.4,1.6,0.05,×) | 1 | Brightness | Jasność | | | a
 glass.saturation | slide(0,2,0.05,×) | 1.1 | Saturation | Nasycenie | | | a
 glass.refraction | slide(0,2,0.05,×) | 0 | Refraction | Refrakcja | How strongly the edges of glass bend what is behind them | Jak mocno krawędzie szkła wyginają to, co za nimi | a
+glass.lens | pick(glow:Glow:Poświata,clear:Clear lens:Przejrzysta soczewka) | glow | Kind of refraction | Rodzaj refrakcji | Seen when refraction is above zero | Widać, gdy refrakcja jest większa od zera | a
 glass.dispersion | slide(0,1,0.02,%) | 0 | Colour refraction | Refrakcja kolorów | | | a
 glass.thickness | slide(0,40,1,dp) | 14 | Glass thickness | Grubość szkła | | | a
 shape.radius | slide(0,48,1,dp) | 28 | Corner radius | Zaokrąglenie rogów | | | a

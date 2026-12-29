@@ -120,9 +120,10 @@ const FRAG: &str = "#version 300 es
 precision highp float; precision highp int;
 in vec2 p; flat in vec4 rect, corners, color, other, oc, kind;
 uniform sampler2D u_atlas; uniform sampler2D u_image; uniform vec2 u_atlas_size;
-uniform sampler2D u_ground; uniform vec4 u_cover, u_fill, u_fx;
+uniform sampler2D u_ground, u_clear; uniform vec4 u_lens; uniform vec4 u_cover, u_fill, u_fx;
 out vec4 frag;
 // What lies behind the window, under its own tint.
+vec3 clear(vec2 at) { return texture(u_clear, (at - u_cover.xy) / u_cover.zw).rgb; }
 vec3 ground(vec2 at) { return mix(texture(u_ground, (at - u_cover.xy) / u_cover.zw).rgb, u_fill.rgb, u_fill.a); }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 smooth_corner(float r, float room, float n) {
@@ -192,7 +193,25 @@ void main() {
     float b = kind.y;
     vec4 bent = vec4(0.0);
     float slab = kind.w > 0.0 ? min(u_fx.z, min(rect.z, rect.w) * 0.5) : 0.0;
-    if (slab > 1.0 && -d < slab) {
+    if (u_lens.x > 0.5 && kind.w > 0.0) {
+      // Clear glass: what is behind shows nearly sharp in the rounded edge,
+      // squeezed and turned as a thick pane turns it, with a thin glint.
+      slab = min(u_fx.z, min(rect.z, rect.w) * 0.3);
+      if (slab > 1.0 && -d < slab && u_fx.x > 0.0) {
+        vec2 e = vec2(1.0, 0.0);
+        vec2 g = vec2(sdf(p + e.xy, rect, corners, kind.z) - sdf(p - e.xy, rect, corners, kind.z), sdf(p + e.yx, rect, corners, kind.z) - sdf(p - e.yx, rect, corners, kind.z));
+        g /= max(length(g), 0.0001);
+        float x = 1.0 - clamp(-d / slab, 0.0, 1.0), x4 = x * x * x * x;
+        float steep = atan(x * x * x / pow(max(1.0 - x4, 0.0001), 0.75)), bend = tan(steep - asin(sin(steep) / 1.5));
+        vec2 off = g * slab * bend * 2.6 * u_fx.x, side = off * (0.05 + 0.25 * u_fx.y);
+        vec3 c = vec3(clear(p - off - side).r, clear(p - off).g, clear(p - off + side).b);
+        c = mix(c, u_fill.rgb, u_fill.a * 0.8);
+        float to = dot(g, vec2(-0.5547, -0.8321)), glint = clamp(1.0 + d / max(u_fx.z * 0.1, 1.2), 0.0, 1.0) * pow(abs(to), 2.5) * (to > 0.0 ? 0.55 : 0.32);
+        c += glint * min(u_fx.x, 1.0);
+        float a = smoothstep(0.0, 0.8, x) * min(u_fx.x * 3.0, 1.0) * cov * color.a;
+        bent = vec4(clamp(c, 0.0, 1.0) * a, a);
+      }
+    } else if (slab > 1.0 && -d < slab) {
       vec2 e = vec2(1.0, 0.0);
       vec2 g = vec2(sdf(p + e.xy, rect, corners, kind.z) - sdf(p - e.xy, rect, corners, kind.z), sdf(p + e.yx, rect, corners, kind.z) - sdf(p - e.yx, rect, corners, kind.z));
       g /= max(length(g), 0.0001);
@@ -261,6 +280,8 @@ struct Picture {
 pub struct Ground {
     pub image: Arc<Image>,
     pub fill: leafy_core::Color,
+    /// Hardly blurred: clear glass is wanted.
+    pub clear: Option<Arc<Image>>,
     pub refraction: f32,
     pub dispersion: f32,
     pub thickness: f32,
@@ -275,7 +296,7 @@ pub struct Gpu {
     context: P,
     surface: P,
     window: Option<Window>,
-    uniforms: [i32; 6],
+    uniforms: [i32; 7],
     atlas: u32,
     atlas_size: (u32, u32),
     max: i32,
@@ -349,7 +370,7 @@ impl Gpu {
             context: made.2,
             surface: std::ptr::null_mut(),
             window: None,
-            uniforms: [-1; 6],
+            uniforms: [-1; 7],
             atlas: 0,
             atlas_size: (0, 0),
             max: 4096,
@@ -415,7 +436,8 @@ impl Gpu {
             self.soft.program = if ok == 0 { 0 } else { soft };
             self.soft.step = glGetUniformLocation(soft, c"u_step".as_ptr());
             let at = |n: &std::ffi::CStr| glGetUniformLocation(program, n.as_ptr());
-            self.uniforms = [at(c"u_size"), at(c"u_pull"), at(c"u_atlas_size"), at(c"u_cover"), at(c"u_fill"), at(c"u_fx")];
+            self.uniforms = [at(c"u_size"), at(c"u_pull"), at(c"u_atlas_size"), at(c"u_cover"), at(c"u_fill"), at(c"u_fx"), at(c"u_lens")];
+            glUniform1i(at(c"u_clear"), 3);
             glUniform1i(at(c"u_ground"), 2);
             glUniform1i(at(c"u_atlas"), 0);
             glUniform1i(at(c"u_image"), 1);
@@ -550,6 +572,7 @@ impl Gpu {
         let none = [0.0; 4];
         // The window's own fill comes first; with a ground it is one with it.
         let behind = ground.map(|g| self.picture(&g.image)).filter(|t| *t != 0);
+        let clear = ground.and_then(|g| g.clear.as_ref()).map(|i| self.picture(i)).filter(|t| *t != 0);
         let mut skip = 0;
         let panes = ground.is_some_and(|g| g.panes);
         if behind.is_some() && !panes {
@@ -633,6 +656,12 @@ impl Gpu {
                 glUniform4f(self.uniforms[3], (w - iw * k) * 0.5, (h - ih * k) * 0.5, iw * k, ih * k);
                 let f = rgba(g.fill);
                 glUniform4f(self.uniforms[4], f[0], f[1], f[2], f[3]);
+                glUniform4f(self.uniforms[6], clear.is_some() as u8 as f32, 0.0, 0.0, 0.0);
+                if let Some(t) = clear {
+                    glActiveTexture(0x84C3);
+                    glBindTexture(TEX, t);
+                    glTexParameteri(TEX, 0x2801, 0x2601);
+                }
                 glUniform4f(self.uniforms[5], g.refraction, g.dispersion, g.thickness, g.noise);
             }
             glActiveTexture(0x84C0);

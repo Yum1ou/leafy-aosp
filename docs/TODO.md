@@ -3,6 +3,9 @@
 Android ma być spójny z desktopowym LeafyUI: te same kolory, szkło, obramowania, czcionka, ikony, ruch.
 
 ## Dalej
+- Muzyka: przy zmianie piosenki tło i kolory z okładki mają przechodzić płynnie, teraz przeskakują.
+- Muzyka: zmiana okładki nie była jeszcze sprawdzona; rok i numer utworu w edycji; edycja kilku plików naraz.
+- Przejrzysta soczewka i refrakcja tylko w aplikacjach Leafy: panele systemu jeszcze nie.
 - Efekty tapety: kilka naraz; te do muzyki (korektor, pierścienie, kule) i zegar z kropek z desktopu.
 - Nagrać od nowa zwiastun i zdjęcia do README (pokazują wersję 0.1).
 - „Bez entera”: po uruchomieniu telefonu pierwszy PIN nadal potwierdza się enterem.
