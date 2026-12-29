@@ -22,7 +22,7 @@ NDK = next((SDK / "ndk").iterdir()) / "toolchains/llvm/prebuilt/linux-x86_64/bin
 OUT, WORK = ROOT / "out", ROOT / "target/apk"
 KEY = KIT / "leafy.jks"
 ABIS = {"arm64": ("aarch64-linux-android", "arm64-v8a"), "x86_64": ("x86_64-linux-android", "x86_64")}
-VERSION = (1, "0.1")
+VERSION = (101, "0.1.1")
 FAST = False
 
 # name: (label, label in Polish, icon in Material Symbols, sees all files, opens)

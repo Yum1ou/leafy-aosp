@@ -5,9 +5,10 @@
 use crate::app::{App, Cx, Ev, Finger, Tip, Ui};
 use crate::sys;
 use leafy_core::layout::Rect;
-use leafy_shell::osk::{Osk, Out, Purpose, KEY_BACKSPACE};
+use leafy_shell::osk::{Osk, Out, Page, Purpose, KEY_BACKSPACE};
 use crate::words::{self, Words};
 use crate::g;
+use crate::pocket::l;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -41,7 +42,28 @@ pub struct Keyboard {
     row: Vec<char>,
     counts: Vec<(char, u32)>,
     pad: leafy_shell::emojipad::EmojiPad,
+    /// The row of quick things, and what was copied lately.
+    tools: bool,
+    past: Vec<String>,
+    since: Instant,
+    again: Instant,
 }
+
+const TOOLS: f32 = 42.0;
+/// What the row does: the name Java knows, and its icon.
+const QUICK: [(&str, char); 9] = [
+    ("list", g::ASSIGNMENT),
+    ("all", g::SELECT_ALL),
+    ("cut", g::CONTENT_CUT),
+    ("copy", g::CONTENT_COPY),
+    ("paste", g::CONTENT_PASTE),
+    ("undo", g::UNDO),
+    ("redo", g::REDO),
+    ("left", g::ARROW_BACK),
+    ("right", g::ARROW_FORWARD),
+];
+/// A copied text held this long is forgotten; an arrow goes on.
+const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Until there are some of one's own.
 const FIRST: &str = "😂🥰😭😅👍🙏🔥🥺😊🎉";
@@ -62,6 +84,8 @@ enum Pick {
     Word(String),
     Chip,
     Face(char),
+    Tool(usize),
+    Past(usize),
 }
 
 fn memory() -> PathBuf {
@@ -75,7 +99,7 @@ impl Keyboard {
         osk.show(Purpose::Text, true, None);
         // Android slides the window in; the keys are in their places.
         osk.tick(Instant::now(), 0.0, false);
-        Keyboard { osk, moving: false, popped: 0, size: 1.0, words: Words::default(), loading: None, offers: false, learns: false, before: String::new(), list: Vec::new(), chip: None, hits: Vec::new(), held: None, pressed: None, spaced: false, faces: false, row: Vec::new(), counts: Vec::new(), pad: Default::default() }
+        Keyboard { osk, moving: false, popped: 0, size: 1.0, words: Words::default(), loading: None, offers: false, learns: false, before: String::new(), list: Vec::new(), chip: None, hits: Vec::new(), held: None, pressed: None, spaced: false, faces: false, row: Vec::new(), counts: Vec::new(), pad: Default::default(), tools: false, past: Vec::new(), since: Instant::now(), again: Instant::now() }
     }
 
     /// The letter over a finger reaches out of the window: a window of its
@@ -179,7 +203,11 @@ impl Keyboard {
         }
         let s = ui.scale;
         let p = self.osk.panel;
-        let row = Rect::new(p.x + 8.0 * s, p.y + 5.0 * s, p.w - 16.0 * s, (self.osk.strip - if self.faces { FACES } else { 0.0 }) * s);
+        let top = if self.tools { TOOLS } else { 0.0 };
+        if self.tools {
+            self.paint_tools(ui, Rect::new(p.x + 8.0 * s, p.y + 5.0 * s, p.w - 16.0 * s, TOOLS * s));
+        }
+        let row = Rect::new(p.x + 8.0 * s, p.y + (5.0 + top) * s, p.w - 16.0 * s, (self.osk.strip - top - if self.faces { FACES } else { 0.0 }) * s);
         if self.faces && !self.row.is_empty() {
             let w = row.w / self.row.len() as f32;
             let d = 27.0 * s;
@@ -224,8 +252,73 @@ impl Keyboard {
         }
     }
 
+    fn paint_tools(&mut self, ui: &mut Ui, row: Rect) {
+        let s = ui.scale;
+        let (ink, on) = (ui.theme.roles.on_surface, ui.theme.roles.primary);
+        let w = row.w / QUICK.len() as f32;
+        for (i, (name, sign)) in QUICK.iter().enumerate() {
+            let r = Rect::new(row.x + i as f32 * w, row.y, w, row.h);
+            if matches!(self.pressed, Some(Pick::Tool(t)) if t == i) {
+                let d = 36.0 * s;
+                ui.scene.push_solid(Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d), d * 0.3, ink.with_alpha(0.14));
+            }
+            let d = 22.0;
+            let open = *name == "list" && self.osk.page == Page::Clear;
+            crate::ui::icon(ui, Rect::new(r.x + (r.w - d * s) * 0.5, r.y + (r.h - d * s) * 0.5, d * s, d * s), *sign, d, if open { on } else { ink.with_alpha(0.85) });
+            self.hits.push((r, Pick::Tool(i)));
+        }
+        if self.osk.page != Page::Clear {
+            return;
+        }
+        let a = self.osk.upper;
+        let px = 14.0;
+        if self.past.is_empty() {
+            for (i, t) in [l("What you copy waits here for an hour", "Tu przez godzinę czeka to, co skopiujesz"), l("Hold it to have it forgotten", "Przytrzymaj, żeby zapomnieć")].iter().enumerate() {
+                let tw = ui.text.measure(t, leafy_shell::fonts::MEDIUM, px * s);
+                crate::ui::label(ui, t, leafy_shell::fonts::MEDIUM, px, a.x + (a.w - tw) * 0.5, a.y + a.h * 0.5 + (i as f32 * 24.0 - 12.0) * s, ink.with_alpha(if i == 0 { 0.9 } else { 0.6 }), a);
+            }
+            return;
+        }
+        let gap = 8.0 * s;
+        let lines = ((a.h + gap) / (60.0 * s * self.size)).round().max(1.0);
+        let (cw, ch) = ((a.w - gap) * 0.5, (a.h - (lines - 1.0) * gap) / lines);
+        for (i, t) in self.past.clone().iter().take(lines as usize * 2).enumerate() {
+            let r = Rect::new(a.x + (i % 2) as f32 * (cw + gap), a.y + (i / 2) as f32 * (ch + gap), cw, ch);
+            let held = matches!(self.pressed, Some(Pick::Past(n)) if n == i);
+            ui.scene.push_solid(r, 16.0 * s, ink.with_alpha(if held { 0.2 } else { 0.1 }));
+            let shown = crate::ui::fit(ui, t, leafy_shell::fonts::MEDIUM, px, r.w - 28.0 * s);
+            crate::ui::label(ui, &shown, leafy_shell::fonts::MEDIUM, px, r.x + 14.0 * s, r.y + r.h * 0.5, ink, r);
+            self.hits.push((r, Pick::Past(i)));
+        }
+    }
+
+    /// What is held down over the keys: an arrow goes on, a copied text goes away.
+    fn holding(&mut self) {
+        let now = Instant::now();
+        if self.held.is_none() || now.duration_since(self.since) < HOLD {
+            return;
+        }
+        match self.pressed.clone() {
+            Some(Pick::Tool(i)) if matches!(QUICK[i].0, "left" | "right") && now >= self.again => {
+                self.again = now + std::time::Duration::from_millis(60);
+                sys::call_text("tool", QUICK[i].0);
+            }
+            Some(Pick::Past(i)) => {
+                self.pressed = None;
+                crate::feel::play("step");
+                sys::call_text("tool", &format!("forget {i}"));
+            }
+            _ => {}
+        }
+    }
+
     fn take(&mut self, p: Pick) {
         match p {
+            Pick::Tool(i) if QUICK[i].0 == "list" => self.osk.page = if self.osk.page == Page::Clear { Page::Letters } else { Page::Clear },
+            // (Already gone on by itself.)
+            Pick::Tool(i) if matches!(QUICK[i].0, "left" | "right") && self.since.elapsed() >= HOLD => {}
+            Pick::Tool(i) => sys::call_text("tool", QUICK[i].0),
+            Pick::Past(i) => sys::call_text("tool", &format!("past {i}")),
             Pick::Face(ch) => {
                 self.count(ch);
                 sys::call_text("typed", &if (ch as u32) < 0x1f000 { format!("{ch}\u{fe0f}") } else { ch.to_string() });
@@ -310,7 +403,8 @@ impl App for Keyboard {
     fn tick(&mut self, dt: f32) {
         // (Closed by Android, never by itself.)
         self.osk.open = true;
-        self.moving = self.osk.tick(Instant::now(), dt, false);
+        self.moving = self.osk.tick(Instant::now(), dt, false) || self.held.is_some();
+        self.holding();
         self.send();
     }
 
@@ -321,6 +415,7 @@ impl App for Keyboard {
             (Tip::Down, None) => {
                 if let Some(i) = on(self) {
                     self.held = Some((f.id, i));
+                    (self.since, self.again) = (now, now);
                     self.pressed = Some(self.hits[i].1.clone());
                     self.moving = true;
                     crate::feel::play("step");
@@ -369,7 +464,8 @@ impl App for Keyboard {
         }
         if let Some(v) = told.strip_prefix("keys ") {
             let v: Vec<f32> = v.split(' ').filter_map(|v| v.parse().ok()).collect();
-            if let [size, strip, offers, learns, forget, faces] = v[..] {
+            if let [size, strip, offers, learns, forget, faces, tools, digits] = v[..] {
+                (self.tools, self.osk.digits) = (tools > 0.0, digits > 0.0);
                 self.faces = faces > 0.0;
                 (self.size, self.osk.strip, self.offers, self.learns) = (size.clamp(0.7, 1.4), strip, offers > 0.0, learns > 0.0);
                 if forget > 0.0 {
@@ -380,6 +476,10 @@ impl App for Keyboard {
                 }
                 self.load();
             }
+            return cx.redraw();
+        }
+        if let Some(v) = told.strip_prefix("past ") {
+            self.past = v.split('\u{1f}').filter(|t| !t.is_empty()).map(str::to_string).collect();
             return cx.redraw();
         }
         if let Some(v) = told.strip_prefix("chip ") {

@@ -1,52 +1,68 @@
  **LeafyAOSP**
 
-What if you could have everything you need from a custom rom, but clean, pretty and consistent? Built in Rust
+What if you could have everything you need from a custom ROM, but clean, pretty and consistent? One module for LineageOS, built in Rust
 
 [![LeafyAOSP trailer](docs/media/trailer.webp)](docs/media/trailer.mp4)
 
 *Click it to watch the whole trailer, with music*
 
-> **0.1 is a preview**: everything was built and tried in the emulator with Android 17. No real phone has run it yet, so keep a copy of your files and the original boot image
+> This is an early preview. It runs well in the emulator, but hasn't been tried on a real phone yet, so back up your files first and keep your ROM's boot image
 
 ##
  **Design**
 
-Material 3 Expressive, coloured by your wallpaper, every property of bluer customisable, everything has transparent background. Every animation is a buttery-smooth spring
+Material 3 Expressive, coloured by your wallpaper. Everything has a transparent, blurred background, and you can customise every part of that blur. Every animation is a buttery-smooth spring
 
 | | |
 |---|---|
 | ![Home screen](docs/media/home.webp) | ![Lock screen](docs/media/lock.webp) |
 | ![Quick settings](docs/media/panel.webp) | ![Music](docs/media/music.webp) |
 
-* **Lock screen**: Hold it and slide between whole looks. Dozens of clocks that you can scale, rotate, and stretch how you want it to be
-* **Always-on display**: Wallpaper, brightness, lyrics, wallpaper effects at the frame rate you choose
-* **Quick Settings Panel**: The short and the full one arranged separately, you can have notifications separetely, you can move everything, media and slider tiles are resizable, you can rotate sliders 
-* **Home screen**: Smart categories, a list, tiles or bubbles, and five ways for the recent apps to lie
-* **Status bar**: customisable, with dynamic notification
+* **Lock screen**: Hold it and swipe between whole looks, with dozens of clocks you can move, scale, rotate and stretch however you like
+* **Always-on display**: Your wallpaper, lyrics and even wallpaper effects, as bright and as smooth as you want
+* **Quick settings**: Move everything, resize the media player and the tiles, turn the sliders upright. The short and the full panel are arranged separately, and notifications can have a panel of their own
+* **Home screen**: Smart categories, a list, tiles or bubbles, and five styles of recent apps
+* **Status bar**: Customisable, with a live pill for music, timers and downloads
+* **Keyboard**: Suggestions in English and Polish, your favourite emoji, and an optional number row and toolbar with clipboard history
 
 ##
- **Everything where you would look for it**
+ **Everything where you'd look for it**
 
-There is no extra app for tweaks. The options are in the categories of Android's own Settings, next to what was there before
+No extra app for tweaks. Everything sits in Android's own Settings, in the category you'd expect
 
-* **Sound**: Equaliser, stereo width, headphones that sound like speakers, better built-in speakers, each output with its own effects, a DAC fed past Android's mixer, battery and noise control of AirPods, Beats, Nothing and CMF headphones
-* **Privacy**: Pretended contacts and photos, sensors off for one app, USB for charging only, a restart when the phone was not unlocked for hours, a PIN after the fingerprint, Google apps kept out without mistaking microG for them
-* **Battery**: Deep sleep, rarely used apps asleep deeper, what the battery saver does chosen one by one, health and cycles
-* **Apps**: Dark theme or see-through pages for each app separately, everything with an icon can be uninstalled
-* **Nothing phones**: Our own Glyph lights with every zone fading smoothly: music, calls, charging, volume, timer
-* **Root and modules**: APatch, Zygisk and Xposed in one place, light and hidden
+* **Sound**: An equaliser, wider stereo, headphones that sound like speakers and a better phone speaker, remembered for each device. AirPods, Beats, Nothing and CMF headphones show their battery and noise control, and a USB DAC can get your music untouched
+* **Privacy**: Give an app made-up contacts and photos, turn off its sensors, let USB only charge, ask for a PIN after the fingerprint, or restart the phone when it hasn't been unlocked for hours
+* **Battery**: Deeper sleep for apps you rarely use, a battery saver you set up yourself, battery health and cycles
+* **Apps**: Dark theme or a transparent background for any app you pick, and you can uninstall nearly everything
+* **Nothing phones**: Our own Glyph lights that fade smoothly through every zone, for music, calls, charging, volume and timers
+* **Root and modules**: APatch, Zygisk and Xposed, all in one place
 
 ##
  **Apps**
 
-Phone, messages, camera, gallery, browser, music, files, calendar, clock, notes, calculator, recorder, weather, a system monitor, a keyboard and a home screen come with it. The store brings the rest: apps of ours (mail, maps, documents, sheets, slides, PDFs, vector drawing, film and music editors, a translator, games), F-Droid, IzzyOnDroid, GitHub, Google Play without an account(MicroG), root and Xposed manager
+Phone, messages, camera, gallery, browser, music, files, calendar, clock, notes, calculator, recorder, weather and a task manager come with it
+
+The rest is one tap away in the store: our mail, maps, translator, a small office (documents, sheets, slides, PDFs), drawing, film and music editors and a few games, plus apps from F-Droid, IzzyOnDroid, GitHub and Google Play (no account needed), microG, and root and Xposed modules
 
 ##
  **Performance**
 
-* **One library**: The seventeen basic apps share a single Rust library, together about 56 MB with everything the module brings
-* **Nothing moves, nothing is drawn**: Blur is redone only when something under it changes, effects stop on a still phone without music
-* **Small parts**: The root service takes 2.5 MB of memory, Zygisk 1.2 MB, the home screen 20 MB (measured in the emulator)
+* **One library**: The built-in apps share a single Rust library, so the whole module is only about 56 MB
+* **No wasted frames**: Nothing moves, nothing is drawn. Blur is only redone when something under it changes
+* **Small parts**: The home screen takes about 20 MB of RAM, the service behind the settings 2.5 MB
+
+RAM the system uses with nothing open:
+
+| System | RAM used | Phone's RAM |
+|---|---|---|
+| Android 17 | 1.0 GB | 2 GB |
+| **Android 17 with LeafyAOSP** | **1.2 GB** | 2 GB |
+| Pixel | 2.8 GB | 12 GB |
+| Nothing OS | 3.1 GB | 12 GB |
+| HyperOS | 4.1 GB | 12 GB |
+| One UI 8 | 4.4 GB | 12 GB |
+
+*The first two were measured by us in the emulator, the others [by Tech Chooser](https://tech-chooser.com/blog/ram-usage-stock-android-vs-custom-ui-study). Android uses more RAM when there is more of it, so the 2 GB and 12 GB rows can't be compared directly. We found no measurements of LineageOS 24 or AxionOS ([how it was measured](docs/RAM.md))*
 
 ##
  **Leafy next to the others**
@@ -55,12 +71,12 @@ Phone, messages, camera, gallery, browser, music, files, calendar, clock, notes,
 |---|---|---|---|---|---|---|
 | Android 17 | yes | yes ¹ | yes ³ | HyperOS 4 ⁴ | One UI 9 ⁶ | Nothing OS 5 ⁷ |
 | How you get it | a module on LineageOS | an image for each phone | an image for each phone ³ | comes with the phone | comes with the phone | comes with the phone |
-| Phones | those with LineageOS 24 and 64-bit ARM, none tried yet | 174 at the start ¹ | its own list ³ | Xiaomi | Samsung | Nothing, from Phone (2a) ⁷ |
+| Phones | any with LineageOS 24 and 64-bit ARM | 174 at the start ¹ | its own list ³ | Xiaomi | Samsung | Nothing, from Phone (2a) ⁷ |
 | Years of new Androids | as long as LineageOS | as long as someone builds it | as long as someone builds it | 4 ⁵ | **7** in the best models ⁵ | – |
-| Blur | everywhere, one slider | what Android has | – | the whole system ⁴ | – | – |
+| Blur | everywhere, set your way | what Android has | – | the whole system ⁴ | – | – |
 | Ads in the system | none | none | – | yes, can be switched off ⁸ | – | – |
 | Passes strict Play Integrity | no | no ² | no | **yes** | **yes** | **yes** |
-| Camera processing | several frames together, for every phone the same | – | – | **tuned for each phone** | **tuned for each phone** | **tuned for each phone** |
+| Camera processing | several frames joined, the same for every phone | – | – | **tuned for each phone** | **tuned for each phone** | **tuned for each phone** |
 | Who is behind it | one person | a large team | volunteers | **a company** | **a company** | **a company** |
 
 *Checked on 29 December 2026; – means no source was found. ¹ [9to5Google](https://9to5google.com/2026/10/12/lineageos-24-launches-based-on-android-17-with-app-redesigns-and-simple-flash-tool/) ² [LineageOS](https://lineageos.org/PlayIntegrity) ³ [AxionOS](https://github.com/AxionAOSP/android) ⁴ [Beebom](https://gadgets.beebom.com/guides/xiaomi-hyperos-4-features-list) ⁵ [Dr.Fone](https://drfone.wondershare.com/android-xiaomi/how-does-xiaomi-hyperos-compare-to-samsung-one-ui-and-stock-android.html) ⁶ [SamMobile](https://www.sammobile.com/news/samsung-announces-official-one-ui-9-rollout/) ⁷ [Android Authority](https://androidauthority.com/nothing-os-5-0-3702682) ⁸ [Gizmochina](https://www.gizmochina.com/2026/02/17/how-to-turn-off-ads-in-xiaomis-hyperos-system-apps/2/)*
@@ -70,13 +86,13 @@ Phone, messages, camera, gallery, browser, music, files, calendar, clock, notes,
 
 You need a phone with LineageOS 24
 
-You don't have root?(Recommended): install `leafy-root.apk` that app will guide you through the instalation, its simmiliar to how you root the phone with some root manager
+**No root yet? (recommended)** Install `leafy-root.apk` from [releases](https://github.com/Yum1ou/leafy-aosp/releases). The app guides you through everything, it's similar to rooting with any other root manager
 
-With APatch already there: install `LeafyAOSP-…-arm64.zip` from [releases](https://github.com/Yum1ou/leafy-aosp/releases) as a module and **restart twice**
+**Already have APatch?** Install `LeafyAOSP-…-arm64.zip` from [releases](https://github.com/Yum1ou/leafy-aosp/releases) as a module and **restart twice**
 
-Something went wrong? After three starts that fail in a row Leafy switches its changes off, then itself. Removing the module removes everything
+Something went wrong? If the phone fails to start three times in a row, Leafy turns itself off. Removing the module takes everything back, along with the data of Leafy's apps
 
-To build it yourself: `python3 tools/build.py module` (needs Rust, the Android SDK and NDK and a JDK, see the top of the file)
+Want to build it yourself? Run `python3 tools/build.py module`, you'll need Rust, a JDK and the Android SDK and NDK
 
 ##
  **Credits**

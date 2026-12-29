@@ -63,3 +63,5 @@ Done: data over USB, unused Wi-Fi and Bluetooth off, new address at every joinin
 ## README: comparison
 - A small table: Leafy next to LineageOS, AxionOS, HyperOS, Nothing OS, One UI and Pixel. Only facts with a source checked at the time of writing (with its date), and rows where the others win too (camera processing, Play Integrity, Pixel's hardening), nothing Leafy has that was not tested.
 - Whenever a change alters a Leafy result in the table, update README in the same commit; check it again before every release.
+- [x] Keyboard: a row of digits, a row of quick things with the texts copied lately (both off at first)
+- [ ] Memory: 155 MB more than without Leafy in the emulator; Vector's service alone is 64 MB. Measure on a phone, beside plain LineageOS 24

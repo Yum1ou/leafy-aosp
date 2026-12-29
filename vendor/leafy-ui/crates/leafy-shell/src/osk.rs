@@ -46,6 +46,8 @@ pub enum Page {
     More,
     Numpad,
     Emoji,
+    /// Only the lowest row: something else is painted where the keys were.
+    Clear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +115,10 @@ pub struct Osk {
     pub cover: f32,
     /// Room over the keys of a bare panel, in dp: for words.
     pub strip: f32,
+    /// A row of digits over the letters.
+    pub digits: bool,
+    /// Where the upper rows are; for what a clear page shows.
+    pub upper: Rect,
     pub open: bool,
     anim: SpringState,
     pub page: Page,
@@ -141,6 +147,8 @@ impl Default for Osk {
             bare: false,
             cover: 0.25,
             strip: 0.0,
+            digits: false,
+            upper: Rect::new(0.0, 0.0, 0.0, 0.0),
             open: false,
             anim: SpringState::at(0.0),
             page: Page::Letters,
@@ -217,7 +225,7 @@ impl Osk {
         self.open = true;
         self.purpose = purpose;
         self.auto_cap = auto_cap && matches!(purpose, Purpose::Text);
-        if fresh || self.page == Page::Emoji {
+        if fresh || matches!(self.page, Page::Emoji | Page::Clear) {
             self.page = match purpose {
                 Purpose::Digits | Purpose::Phone => Page::Numpad,
                 _ => Page::Letters,
@@ -285,7 +293,8 @@ impl Osk {
             }
             vec![(ToPage(label_left), 1.5), (Char(a.into()), 1.0), (Space, 5.0), (Char(b.into()), 1.0), (Enter, 1.5)]
         };
-        match self.page {
+        let mut rows = match self.page {
+            Page::Clear => vec![Vec::new(), Vec::new(), Vec::new(), vec![(ToPage(Page::Letters), 1.5), (Space, 7.0), (Backspace, 1.5)]],
             Page::Letters => {
                 let mut r3 = vec![(Shift, 1.5)];
                 r3.extend(chars("z x c v b n m"));
@@ -325,7 +334,16 @@ impl Osk {
                     ],
                 ]
             }
+        };
+        // One row more on every page, so that the height stays.
+        if self.digits && self.page != Page::Numpad {
+            rows.insert(0, match self.page {
+                Page::Letters | Page::More => chars("1 2 3 4 5 6 7 8 9 0"),
+                Page::Symbols => chars("~ ` | • √ π ÷ × ¶ ∆"),
+                _ => Vec::new(),
+            });
         }
+        rows
     }
 
     /// Place the keys at the bottom of `screen`, above `bottom` (the gesture
@@ -338,6 +356,8 @@ impl Osk {
             h -= toolbar_h - own;
             toolbar_h = own;
         }
+        let extra = if self.digits && self.page != Page::Numpad { key_h + gap_y } else { 0.0 };
+        h += extra;
         let panel = Rect::new(screen.x, bottom - h, screen.w, h + (screen.bottom() - bottom).max(0.0));
         let gap_x = 6.0 * scale;
         let rows = self.rows();
@@ -363,7 +383,7 @@ impl Osk {
                 let w = u * unit + (u - 1.0) * gap_x;
                 let mut more: Vec<String> = Vec::new();
                 if let KeyKind::Char(c) = kind {
-                    if self.page == Page::Letters && ri == 0 {
+                    if self.page == Page::Letters && ri == 0 && !self.digits {
                         more.push(lang_digits[ki.min(9)].to_string());
                     }
                     more.extend(accents_for(c).iter().map(|s| s.to_string()));
@@ -373,9 +393,10 @@ impl Osk {
             }
         }
         let _ = pad;
+        self.upper = Rect::new(x0, first_y, content_w, 3.0 * key_h + 2.0 * gap_y + extra);
         if self.page == Page::Emoji {
             // (Up over the toolbar's empty half too.)
-            let area = Rect::new(x0, first_y, content_w, 3.0 * key_h + 2.0 * gap_y);
+            let area = self.upper;
             self.emoji.place(area, (52.0 * scale).min(area.w / 7.0));
         }
         self.keys = keys;

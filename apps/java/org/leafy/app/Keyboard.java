@@ -30,7 +30,10 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     private int w, h, bottom;
     private float size = 1;
     private int strip;
-    private boolean gap = true, faces, offers, clips = true;
+    private boolean gap = true, faces, offers, clips = true, tools, digits;
+    /** Copied lately, the newest first: only in memory, for an hour. */
+    private final java.util.ArrayList<String> past = new java.util.ArrayList<>();
+    private final java.util.HashMap<String, Long> when = new java.util.HashMap<>();
     private String code, copied;
     private long codeAt, copiedAt, usedAt;
     private boolean watched;
@@ -58,7 +61,89 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
             chip();
         }
     };
-    private final android.content.ClipboardManager.OnPrimaryClipChangedListener clip = this::chip;
+    private final android.content.ClipboardManager.OnPrimaryClipChangedListener clip = () -> { recall(true); chip(); };
+
+    private void recall(boolean changed) {
+        if (!tools) { past.clear(); when.clear(); }
+        else {
+            long now = System.currentTimeMillis();
+            past.removeIf(t -> now - when.getOrDefault(t, 0L) > 3_600_000);
+            android.content.ClipboardManager m = getSystemService(android.content.ClipboardManager.class);
+            android.content.ClipDescription d = m.getPrimaryClipDescription();
+            // Emptied by the settings or the user: this is forgotten too.
+            if (d == null) { if (changed && !mine) past.clear(); if (changed) mine = false; }
+            else if (d.hasMimeType("text/*") && now - d.getTimestamp() < 3_600_000 && !(d.getExtras() != null && d.getExtras().getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE))) {
+                android.content.ClipData all = m.getPrimaryClip();
+                CharSequence t = all == null || all.getItemCount() == 0 ? null : all.getItemAt(0).getText();
+                if (t != null && !t.toString().isBlank() && t.length() < 100_000 && !Long.valueOf(d.getTimestamp()).equals(gone)) {
+                    past.remove(t.toString());
+                    past.add(0, t.toString());
+                    when.put(t.toString(), d.getTimestamp());
+                    while (past.size() > 10) past.remove(past.size() - 1);
+                }
+            }
+            when.keySet().retainAll(past);
+        }
+        if (app == 0) return;
+        StringBuilder all = new StringBuilder("past ");
+        for (String t : past) {
+            String s = t.strip().replaceAll("[\\s\\x1f]+", " ");
+            all.append(s.length() > 80 ? s.substring(0, 80) : s).append('\u001f');
+        }
+        Native.file(app, all.toString());
+    }
+
+    /** The time of the copied text that was told to be forgotten. */
+    private Long gone = 0L;
+    /** Emptied from here: the rest stays. */
+    private boolean mine;
+
+    /** One of the quick things over the keys. */
+    void tool(String what) {
+        ui(() -> {
+            InputConnection c = getCurrentInputConnection();
+            if (what.startsWith("forget ")) {
+                int i = Integer.parseInt(what.substring(7));
+                if (i >= past.size()) return;
+                String t = past.remove(i);
+                android.content.ClipboardManager m = getSystemService(android.content.ClipboardManager.class);
+                android.content.ClipData now = m.getPrimaryClip();
+                if (now != null && now.getItemCount() > 0 && t.contentEquals(String.valueOf(now.getItemAt(0).getText()))) {
+                    gone = now.getDescription().getTimestamp();
+                    mine = true;
+                    m.clearPrimaryClip();
+                }
+                recall(false);
+                chip();
+                return;
+            }
+            if (c == null) return;
+            if (what.startsWith("past ")) {
+                int i = Integer.parseInt(what.substring(5));
+                if (i < past.size()) c.commitText(past.get(i), 1);
+                return;
+            }
+            switch (what) {
+                case "left" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT);
+                case "right" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT);
+                case "all" -> menu(c, android.R.id.selectAll, KeyEvent.KEYCODE_A);
+                case "cut" -> menu(c, android.R.id.cut, KeyEvent.KEYCODE_X);
+                case "copy" -> menu(c, android.R.id.copy, KeyEvent.KEYCODE_C);
+                case "paste" -> menu(c, android.R.id.paste, KeyEvent.KEYCODE_V);
+                case "undo" -> menu(c, android.R.id.undo, KeyEvent.KEYCODE_Z);
+                case "redo" -> menu(c, android.R.id.redo, KeyEvent.KEYCODE_Y);
+                default -> {}
+            }
+        });
+    }
+
+    /** As from the field's own menu; fields without one know the keys. */
+    private static void menu(InputConnection c, int id, int key) {
+        if (c.performContextMenuAction(id)) return;
+        long t = android.os.SystemClock.uptimeMillis();
+        int ctrl = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON, soft = KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_KEEP_TOUCH_MODE;
+        for (int a : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) c.sendKeyEvent(new KeyEvent(t, t, a, key, 0, ctrl, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, soft));
+    }
 
     /** What was copied, or a code from a message, for a few minutes; the row for it only while there is one. */
     private void chip() {
@@ -91,7 +176,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     }
 
     private void rows() {
-        int s = (offers || copied != null ? 44 : 0) + (faces ? 42 : 0);
+        int s = (offers || copied != null ? 44 : 0) + (faces ? 42 : 0) + (tools ? 42 : 0);
         if (s == strip) return;
         strip = s;
         tell(false);
@@ -101,7 +186,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
     private boolean learns;
 
     private void tell(boolean forget) {
-        Native.file(app, "keys " + size + " " + strip + " " + (offers ? 1 : 0) + " " + (learns ? 1 : 0) + " " + (forget ? 1 : 0) + " " + (faces ? 1 : 0));
+        Native.file(app, "keys " + size + " " + strip + " " + (offers ? 1 : 0) + " " + (learns ? 1 : 0) + " " + (forget ? 1 : 0) + " " + (faces ? 1 : 0) + " " + (tools ? 1 : 0) + " " + (digits ? 1 : 0));
     }
 
     void paste() {
@@ -225,7 +310,10 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
         faces = !"false".equals(set.getString("keys.emoji")) && name.equals("text") && type == InputType.TYPE_CLASS_TEXT;
         boolean may = !"false".equals(set.getString("keys.learn"));
         learns = may && (e.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0;
+        tools = "true".equals(set.getString("keys.tools"));
+        digits = "true".equals(set.getString("keys.digits")) && !name.equals("digits") && !name.equals("phone");
         strip = -1;
+        recall(false);
         chip();
         tell(!may);
         if (keys != null) { keys.requestLayout(); keys.requestApplyInsets(); }
@@ -350,7 +438,7 @@ public final class Keyboard extends InputMethodService implements SurfaceHolder.
 
         @Override
         protected void onMeasure(int width, int height) {
-            int own = Math.round((HEIGHT + 208 * (size - 1) + strip) * getResources().getDisplayMetrics().density) + bottom;
+            int own = Math.round((HEIGHT + 208 * (size - 1) + strip + (digits ? 52 * size + 8 : 0)) * getResources().getDisplayMetrics().density) + bottom;
             setMeasuredDimension(MeasureSpec.getSize(width), own);
         }
 

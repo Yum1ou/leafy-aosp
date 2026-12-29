@@ -24,7 +24,8 @@ rotate_right flip save contrast vignette brush style
 rocket_launch pets savings school restaurant local_cafe fitness_center flight directions_car train shopping_cart account_balance credit_card
 medication eco local_florist key_vertical diamond celebration redeem extension code terminal newspaper book menu_book piano casino toys_fan skull
 bug_report handyman payments storefront local_fire_department ac_unit filter_vintage
-alarm battery_full battery_charging_full smart_toy screenshot_region speaker neurology account_tree radio cloud_download mobile memory hard_drive wifi wifi_2_bar wifi_1_bar keyboard content_paste""".split()
+alarm battery_full battery_charging_full smart_toy screenshot_region speaker neurology account_tree radio cloud_download mobile memory hard_drive wifi wifi_2_bar wifi_1_bar keyboard content_paste
+assignment select_all content_cut""".split()
 
 font = TTFont(sys.argv[1])
 cmap = {}
@@ -58,7 +59,7 @@ rows = "".join(f"pub const {n.upper()}: char = '\\u{{{0xF0000 + i:x}}}';\n" for 
 # Good as an app's sign: no arrows and the like.
 PLAIN = """call_end call_made call_received call_missed mic_off add swap_calls merge backspace more_vert attach_file skip_next skip_previous repeat_one
 flash_off arrow_back arrow_forward close expand_more expand_less chevron_right open_in_new menu undo redo volume_off visibility_off update swap_vert
-fit_screen phone_paused phone_in_talk rotate_right compress content_copy fiber_manual_record stop pause check""".split()
+fit_screen phone_paused phone_in_talk rotate_right compress content_copy select_all content_cut fiber_manual_record stop pause check""".split()
 signs = "\n#[allow(dead_code)]\npub const ALL: &[char] = &[" + ", ".join(n.upper() for n in NAMES if n not in PLAIN) + "];\n"
 (ROOT / "apps/host/src/g.rs").write_text("//! Written by tools/icons.py: the icons of fonts/More.ttf.\n\n" + rows + signs)
 print(out.stat().st_size, len(NAMES))

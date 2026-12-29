@@ -111,6 +111,8 @@ anim.blur_quality | slide(4,24,1,) | 10 | Quality of the blur | Jakość rozmyci
 = keys | keyboard | Keyboard | Klawiatura | Size, suggestions, background | Rozmiar, podpowiedzi, tło
 keys.size | slide(0.8,1.3,0.05,×) | 1 | Size of the keys | Rozmiar klawiszy | | | a
 keys.gap | switch | true | Room for the gesture handle | Miejsce na belkę gestów | Off: the keys reach the edge of the screen | Wyłączone: klawisze sięgają krawędzi ekranu | a
+keys.digits | switch | false | Row of digits | Rząd cyfr | Always over the letters | Zawsze nad literami | a
+keys.tools | switch | false | Quick things | Szybkie narzędzia | Copied texts, select, cut, copy, paste, undo and arrows; hold a copied text to have it forgotten | Schowek, zaznaczanie, wycinanie, kopiowanie, wklejanie, cofanie i strzałki; przytrzymaj skopiowany tekst, żeby go zapomnieć | a
 glass.keyboard_opacity | slide(0,1,0.01,%) | 0.25 | Background | Tło | How much of what is behind it is covered | Jak bardzo zakrywa to, co jest za nią | a
 # Suggestions | Podpowiedzi
 keys.words | switch | true | Words | Słowa | A row over the keys, Polish and English | Pasek nad klawiszami, polskie i angielskie | a

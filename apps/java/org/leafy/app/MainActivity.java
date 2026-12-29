@@ -607,6 +607,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             else out.inputType = EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE | EditorInfo.TYPE_TEXT_FLAG_AUTO_CORRECT | EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES;
             out.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_ACTION_NONE;
             return new BaseInputConnection(this, false) {
+                /** Select all, cut, copy… from a keyboard: our fields know them as keys. */
+                @Override public boolean performContextMenuAction(int id) {
+                    int c = id == android.R.id.selectAll ? 'a' : id == android.R.id.cut ? 'x' : id == android.R.id.copy ? 'c' : id == android.R.id.paste || id == android.R.id.pasteAsPlainText ? 'v'
+                        : id == android.R.id.undo ? 'z' : id == android.R.id.redo ? 'y' : 0;
+                    if (c == 0 || app == 0) return false;
+                    finishComposingText();
+                    tail.setLength(0);
+                    tell();
+                    Native.key(app, c, true, false);
+                    return true;
+                }
+
                 @Override public boolean setComposingText(CharSequence s, int at) { retype(s.toString()); return true; }
                 @Override public CharSequence getTextBeforeCursor(int n, int flags) { return tail.substring(Math.max(0, tail.length() - n)); }
                 @Override public boolean finishComposingText() { composing = ""; return true; }
