@@ -25,10 +25,11 @@ final class Veil implements org.leafy.app.Shade.Cover {
     private final Map<View, Boolean> rows = new WeakHashMap<>();
     private final Map<String, Long> open = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile List<String> apps = List.of();
-    private Field entry, sensitive, showing;
+    private Field entry, sensitive, showing, front;
     private Method note, hide, height;
     private Object manager;
     private boolean asking;
+    volatile Runnable turned;
 
     Veil(Entry x) { this.x = x; }
 
@@ -42,10 +43,22 @@ final class Veil implements org.leafy.app.Shade.Cover {
     }
 
     void install(ClassLoader cl) throws Throwable {
+        // No outline around the one a keyboard stands on.
+        x.part("outline of notifications", () -> {
+            Class<?> ground = cl.loadClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView");
+            Field all = Entry.field(ground, "mBackground");
+            Map<Object, Boolean> bare = new WeakHashMap<>();
+            x.before(Entry.find(ground, "onDraw", android.graphics.Canvas.class), (self, a, r) -> {
+                if (!(all.get(self) instanceof android.graphics.drawable.LayerDrawable l) || bare.put(l, true) != null) return;
+                int id = ((View) self).getResources().getIdentifier("notification_focus_overlay", "id", "com.android.systemui");
+                if (id != 0 && l.findDrawableByLayerId(id) != null) l.findDrawableByLayerId(id).setAlpha(0);
+            });
+        });
         String n = "com.android.systemui.statusbar.notification.";
         Class<?> row = cl.loadClass(n + "row.ExpandableNotificationRow"), who = cl.loadClass("com.android.systemui.statusbar.NotificationLockscreenUserManagerImpl"), one = cl.loadClass(n + "collection.NotificationEntry");
         entry = Entry.field(row, "mEntryAdapter");
         sensitive = Entry.field(row, "mSensitive");
+        front = Entry.field(row, "mPublicLayout");
         showing = Entry.field(row, "mHideSensitiveForIntrinsicHeight");
         note = Entry.find(cl.loadClass(n + "collection.EntryAdapter"), "getSbn");
         hide = Entry.find(row, "setHideSensitive", boolean.class, boolean.class, long.class, long.class);
@@ -66,7 +79,9 @@ final class Veil implements org.leafy.app.Shade.Cover {
             if (!covered(app)) return k.proceed();
             sensitive.setBoolean(v, true);
             showing.setBoolean(v, true);
-            return k.proceed(new Object[] {true, k.getArg(1), k.getArg(2), k.getArg(3)});
+            Object r = k.proceed(new Object[] {true, k.getArg(1), k.getArg(2), k.getArg(3)});
+            x.quiet(() -> padlock(v));
+            return r;
         });
         x.around(Entry.find(row, "shouldShowPublic"), k -> !apps.isEmpty() && covered(app(k.getThisObject())) ? true : k.proceed());
         x.around(Entry.find(cl.loadClass(n + "NotificationClicker"), "onClick", View.class), k -> {
@@ -78,6 +93,14 @@ final class Veil implements org.leafy.app.Shade.Cover {
             ask(v.getContext(), app);
             return null;
         });
+    }
+
+    /** Where the arrow is: there is nothing to unfold before it is known who asks. */
+    private void padlock(View row) throws ReflectiveOperationException {
+        if (!(front.get(row) instanceof View v)) return;
+        int id = v.getResources().getIdentifier("expand_button_icon", "id", "android");
+        if (id != 0 && v.findViewById(id) instanceof android.widget.ImageView i && !(i.getDrawable() instanceof org.leafy.app.Padlock))
+            i.setImageDrawable(new org.leafy.app.Padlock(Math.round(14 * v.getResources().getDisplayMetrics().density), i.getImageTintList() == null ? 0xffffffff : i.getImageTintList().getDefaultColor()));
     }
 
     void started() {
@@ -129,6 +152,7 @@ final class Veil implements org.leafy.app.Shade.Cover {
     }
 
     private void turn(String app) {
+        if (turned != null) turned.run();
         for (View v : List.copyOf(rows.keySet())) x.quiet(() -> { if (app.equals(app(v))) show(v, covered(app)); });
     }
 }

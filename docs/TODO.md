@@ -3,6 +3,10 @@
 Android ma być spójny z desktopowym LeafyUI: te same kolory, szkło, obramowania, czcionka, ikony, ruch.
 
 ## Dalej
+- **0.1.2 na początek:** efekty tapety z desktopu (`vendor/leafy-ui/crates/leafy-core/src/wallfx.rs`), najpierw atmosfera (`fog`), potem reszta i kilka naraz.
+- Nagrać od nowa zwiastun i zdjęcia do README (pokazują wersję 0.1).
+- „Bez entera”: po uruchomieniu telefonu pierwszy PIN nadal potwierdza się enterem.
+- Po odsłonięciu powiadomienia w panelu zostaje kłódka zamiast znaku aplikacji.
 - Animacje do wyboru także dla panelu i innych okien, nie tylko aplikacji.
 - Phone (3) i nowsze z matrycą Glyph: nie ma jeszcze znanej ścieżki w jądrze.
 - Układ poziomy aparatu: sprawdzić na telefonie.

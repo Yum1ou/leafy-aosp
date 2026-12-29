@@ -330,6 +330,8 @@ public final class Shade implements SurfaceHolder.Callback {
     /** Notifications that say only whose they are until somebody confirms who they are. */
     public interface Cover { boolean covered(String app); void ask(android.content.Context c, String app); }
     public volatile Cover cover;
+    /** Covered or uncovered: read them anew. */
+    public void turned() { if (shown) tell("notes"); }
     private boolean covered(StatusBarNotification n) { return cover != null && cover.covered(n.getPackageName()); }
 
     /** What a phone cannot tell is simply off. */
@@ -734,7 +736,7 @@ public final class Shade implements SurfaceHolder.Callback {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setColor(c.getColor(dark() ? android.R.color.system_accent1_700 : android.R.color.system_accent1_100));
             k.drawPath(Look.shape(set.getString("home.shape", "circle"), d), p);
-            Drawable i = or(null, () -> n.getNotification().getSmallIcon().loadDrawable(c));
+            Drawable i = covered(n) ? new Padlock(d / 2, 0) : or(null, () -> n.getNotification().getSmallIcon().loadDrawable(c));
             if (i == null) return null;
             i.setTint(c.getColor(dark() ? android.R.color.system_accent1_100 : android.R.color.system_accent1_700));
             // Leafy's own signs are drawn with room for a launcher's mask.

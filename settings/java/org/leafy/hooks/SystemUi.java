@@ -962,6 +962,8 @@ final class SystemUi {
         x.part("PIN without enter", () -> x.around(Entry.find(Class.forName("com.android.internal.widget.LockPatternUtils"), "isAutoPinConfirmEnabled", int.class), k ->
             Prefs.on("lock.auto_pin") ? (Object) (length(k.getThisObject(), (int) k.getArg(0)) > 0) : k.proceed()));
         x.part("PIN in questions", this::question);
+        x.part("shapes of the PIN", () -> new PinShapes(x).lock(cl));
+        x.part("shapes of the PIN in questions", () -> new PinShapes(x).question(cl));
         x.part("no emergency button", () -> x.after(Entry.find(cl.loadClass("com.android.keyguard.EmergencyButton"), "onFinishInflate"), (self, a, r) -> {
             View v = (View) self;
             boolean[] ours = {false};
@@ -1353,6 +1355,7 @@ final class SystemUi {
                 try {
                     shade = new org.leafy.app.Shade(Prefs.context);
                     shade.cover = veil;
+                    veil.turned = shade::turned;
                 } catch (LinkageError e) {
                     x.log(android.util.Log.WARN, Entry.TAG, "no panel", e);
                     return;
